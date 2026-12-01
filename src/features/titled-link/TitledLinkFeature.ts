@@ -25,6 +25,22 @@ interface CompositionState {
 
 const COMPOSITION_STALE_MS = 10_000;
 
+function isLiteProtyle(context: unknown): boolean {
+  if (!context || typeof context !== "object") return false;
+  const candidate = context as {
+    lite?: unknown;
+    protyle?: { lite?: unknown; element?: Element | null };
+    element?: Element | null;
+  };
+  if (candidate.lite === true || candidate.protyle?.lite === true) return true;
+  const el = resolveProtyleElement(context) ?? candidate.protyle?.element ?? candidate.element;
+  if (!el) return false;
+  if (el.getAttribute?.("data-protyle-lite") === "true") return true;
+  if (el.classList?.contains?.("protyle-lite-fragment") === true) return true;
+  const attrClass = el.getAttribute?.("class");
+  return typeof attrClass === "string" && attrClass.split(/\s+/).includes("protyle-lite-fragment");
+}
+
 /** Host adapter for titled-link; all listeners and editor composition hooks belong to its scope. */
 export class TitledLinkFeature extends BaseFeature {
   static readonly ID = "titled-link";
@@ -107,6 +123,7 @@ export class TitledLinkFeature extends BaseFeature {
     });
 
     const registerEditor = (protyle: unknown) => {
+      if (!protyle || isLiteProtyle(protyle)) return;
       this.attachCompositionTracking(resolveProtyleElement(protyle));
       pasteCapture.attach(protyle);
     };
@@ -119,6 +136,10 @@ export class TitledLinkFeature extends BaseFeature {
       const detail = menu.detail;
       const link = detail?.element as HTMLElement | undefined;
       const protyle = detail?.protyle;
+      if (isLiteProtyle(protyle)) {
+        context.logger?.debug("局部片段编辑器跳过生成链接菜单项");
+        return [];
+      }
       registerEditor(protyle);
       const isLink = link?.getAttribute?.("data-type")?.split(" ").includes("a") === true;
       const href = link?.getAttribute?.("data-href");
@@ -155,7 +176,7 @@ export class TitledLinkFeature extends BaseFeature {
       const protyle = detail?.protyle;
       const blocks = Array.isArray(detail?.blockElements) ? detail.blockElements as HTMLElement[] : [];
       registerEditor(protyle);
-      if (!protyle || isProtyleReadOnly(protyle)) {
+      if (!protyle || isLiteProtyle(protyle) || isProtyleReadOnly(protyle)) {
         context.logger?.debug("块菜单跳过生成批量提取链接标题项", {
           blockCount: blocks.length,
           httpLinkCount: 0,

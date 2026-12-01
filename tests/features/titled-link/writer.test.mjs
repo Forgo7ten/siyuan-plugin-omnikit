@@ -1422,7 +1422,12 @@ test("C-BUG-01: active read-only editor or locked block returns failed immediate
     const protyle = {
       protyle: {
         disabled: false,
-        wysiwyg: { element: { isConnected: true, getAttribute: () => "true" } },
+        wysiwyg: {
+          element: {
+            isConnected: true,
+            getAttribute: name => (name === "contenteditable" ? "true" : name === "data-readonly" ? "false" : null),
+          },
+        },
         block: { rootID: "20260101000000-rootro", box: "notebook" },
         notebookId: "notebook",
       },
@@ -1520,4 +1525,100 @@ test("C-BUG-03: live snapshot with protyle-wysiwyg--select, protyle-wysiwyg--hl,
     `<div data-node-id="20260101000000-emptycs"><span data-href="${url}" data-type="a">${url}</span></div>`,
   );
   assert.equal(normalizeBlockForComparison(onlyTransientBlock), normalizeBlockForComparison(bareBlock));
+}));
+
+test("Android / iPhone active editor with outer block lacking contenteditable commits via updateTransactionElement", async () => {
+  const url = "https://example.com/mobile-write";
+  const link = new LinkElement(url, url);
+  const editableInner = {
+    isConnected: true,
+    parentNode: null,
+    getAttribute: name => (name === "contenteditable" ? "true" : name === "spellcheck" ? "false" : null),
+    closest(selector) {
+      if (matchesSimpleSelector(this, selector)) return this;
+      return this.parentNode?.closest?.(selector) ?? null;
+    },
+  };
+  const block = new BlockElement("20260101000000-mobwrite", [link]);
+  block.parentNode = null;
+  block.querySelectorAll = selector => {
+    if (selector === 'span[data-type~="a"]' || selector === "*") return [link];
+    if (selector.includes('[contenteditable="true"]')) return [editableInner];
+    return [];
+  };
+  block.querySelector = selector => block.querySelectorAll(selector)[0] ?? null;
+  block.closest = selector => {
+    if (matchesSimpleSelector(block, selector)) return block;
+    return block.parentNode?.closest?.(selector) ?? null;
+  };
+  editableInner.parentNode = block;
+  link.closest = selector => {
+    if (matchesSimpleSelector(link, selector)) return link;
+    return editableInner.closest(selector);
+  };
+
+  const wysiwygAttrs = new Map([
+    ["class", "protyle-wysiwyg"],
+    ["contenteditable", "false"],
+    ["data-readonly", "false"],
+  ]);
+  const wysiwygEl = {
+    isConnected: true,
+    classList: { contains: name => name === "protyle-wysiwyg" },
+    getAttribute: name => wysiwygAttrs.get(name) ?? null,
+    contains: node => node === wysiwygEl || node === block || node === editableInner || node === link,
+    closest: selector => (matchesSimpleSelector(wysiwygEl, selector) ? wysiwygEl : null),
+  };
+  block.parentNode = wysiwygEl;
+
+  const transactions = [];
+  const protyle = {
+    disabled: false,
+    element: {
+      isConnected: true,
+      classList: { contains: name => name === "protyle" },
+      getAttribute: () => null,
+    },
+    wysiwyg: { element: wysiwygEl },
+    block: { rootID: "20260101000000-mobroot", box: "notebook" },
+    notebookId: "notebook",
+    updateTransactionElement(el, oldHTML) {
+      transactions.push({ el, oldHTML, newHTML: el.outerHTML });
+    },
+  };
+
+  const target = captureLinkTarget(link, protyle);
+  assert.ok(target);
+  const kernel = kernelFor(block, { rootID: "20260101000000-mobroot" });
+  const result = await commitLinkTitle(target, "Mobile Title", { replaceTitle: false, kernel });
+
+  assert.equal(result, "updated");
+  assert.equal(transactions.length, 1);
+  assert.deepEqual(kernel.calls, []);
+  assert.equal(link.textContent, "Mobile Title");
+});
+
+test("inactive-block-writer returns failed without calling updateBlock when getBlockDOM returns custom-sy-readonly or contenteditable=false block", async () => installDOMParser(async () => {
+  for (const attr of ['custom-sy-readonly="true"', 'contenteditable="false"']) {
+    const { links, block, protyle } = fixture();
+    const target = { ...captureLinkTarget(links[0], protyle), protyle: null, originalBlockHTML: undefined };
+    const roDom = `<div data-node-id="${block.id}" ${attr}><span data-type="a" data-href="${links[0].getAttribute("data-href")}">${links[0].textContent}</span></div>`;
+    const calls = [];
+    const kernel = {
+      async post(path) {
+        calls.push(path);
+        if (path === "/api/block/getBlockInfo") {
+          return { data: { rootID: "20260101000000-rootabc", box: "notebook" }, code: 0 };
+        }
+        if (path === "/api/block/getBlockDOM") {
+          return { data: { id: block.id, dom: roDom }, code: 0 };
+        }
+        return { code: 0, data: null };
+      },
+    };
+
+    const result = await commitLinkTitle(target, "Blocked Background Title", { replaceTitle: false, kernel });
+    assert.equal(result, "failed");
+    assert.deepEqual(calls, ["/api/block/getBlockInfo", "/api/block/getBlockDOM"]);
+  }
 }));

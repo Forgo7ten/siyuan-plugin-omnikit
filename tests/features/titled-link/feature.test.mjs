@@ -437,3 +437,165 @@ test("C-BUG-01 & C-BUG-02: link and block menus hide extraction items on read-on
 
   await feature.deactivate();
 });
+
+test("menus support Android/iPhone editable DOM, hide on local/doc read-only blocks, and skip protyle.lite without attaching listeners", async () => {
+  const { mockPlugin, mockSettings, mockContext, menuContributions } = createEditorHost();
+  const feature = new TitledLinkFeature(mockPlugin, mockSettings);
+  await feature.activate(mockContext);
+
+  const linkMenu = menuContributions.find(m => m.location === "link");
+  const blockMenu = menuContributions.find(m => m.location === "blockicon");
+
+  const matchPart = (node, selector) => {
+    const classes = (node.getAttribute("class") ?? "").split(/\s+/).filter(Boolean);
+    return selector.split(",").map(s => s.trim()).some(part => {
+      if (!part) return false;
+      if (part === 'span[data-type~="a"]') {
+        return node.tagName === "SPAN" && (node.getAttribute("data-type") ?? "").split(/\s+/).includes("a");
+      }
+      const tokens = part.match(/([.#]?[a-zA-Z0-9_-]+|\[[^\]]+\])/g);
+      if (!tokens || tokens.join("") !== part) return false;
+      return tokens.every(token => {
+        if (token.startsWith(".")) return classes.includes(token.slice(1));
+        const exactAttr = token.match(/^\[([a-zA-Z0-9_-]+)="([^"]*)"\]$/);
+        if (exactAttr) return node.getAttribute(exactAttr[1]) === exactAttr[2];
+        const bareAttr = token.match(/^\[([a-zA-Z0-9_-]+)\]$/);
+        if (bareAttr) return node.getAttribute(bareAttr[1]) !== null;
+        return node.tagName === token.toUpperCase();
+      });
+    });
+  };
+
+  const makeTreeNode = (tagName, attrs = {}, children = []) => {
+    const attrMap = new Map(Object.entries(attrs));
+    const listeners = [];
+    const node = Object.create(HTMLElement.prototype);
+    node.tagName = tagName.toUpperCase();
+    node.isConnected = true;
+    node.parentNode = null;
+    node.children = [];
+    node.listeners = listeners;
+    node.textContent = attrs.textContent ?? "";
+    node.classList = {
+      contains(name) {
+        return (attrMap.get("class") ?? "").split(/\s+/).filter(Boolean).includes(name);
+      },
+    };
+    node.getAttribute = name => (attrMap.has(name) ? attrMap.get(name) : null);
+    node.setAttribute = (name, value) => attrMap.set(name, String(value));
+    node.addEventListener = (type, fn, opts) => listeners.push({ type, fn, opts });
+    node.removeEventListener = () => {};
+    node.contains = other => {
+      let cur = other;
+      while (cur) {
+        if (cur === node) return true;
+        cur = cur.parentNode;
+      }
+      return false;
+    };
+    node.closest = selector => {
+      let cur = node;
+      while (cur) {
+        if (matchPart(cur, selector)) return cur;
+        cur = cur.parentNode;
+      }
+      return null;
+    };
+    node.querySelectorAll = selector => {
+      const out = [];
+      const walk = parent => {
+        for (const child of parent.children) {
+          if (matchPart(child, selector)) out.push(child);
+          walk(child);
+        }
+      };
+      walk(node);
+      return out;
+    };
+    node.querySelector = selector => node.querySelectorAll(selector)[0] ?? null;
+    node.appendChild = child => {
+      child.parentNode = node;
+      node.children.push(child);
+      return child;
+    };
+    for (const c of children) node.appendChild(c);
+    return node;
+  };
+
+  const mobileLink = makeTreeNode("span", {
+    "data-type": "a",
+    "data-href": "https://example.com/mobile",
+    textContent: "https://example.com/mobile",
+  });
+  const mobileEditable = makeTreeNode("div", { contenteditable: "true", spellcheck: "false" }, [mobileLink]);
+  const mobileAttr = makeTreeNode("div", { class: "protyle-attr", contenteditable: "false" });
+  const mobileBlock = makeTreeNode("div", { "data-node-id": "b-mobile" }, [mobileEditable, mobileAttr]);
+
+  const spellRoLink = makeTreeNode("span", {
+    "data-type": "a",
+    "data-href": "https://example.com/spell-ro",
+    textContent: "https://example.com/spell-ro",
+  });
+  const spellRoBlock = makeTreeNode("div", { "data-node-id": "b-spell-ro" }, [
+    makeTreeNode("div", { contenteditable: "false", spellcheck: "false" }, [spellRoLink]),
+  ]);
+
+  const syRoLink = makeTreeNode("span", {
+    "data-type": "a",
+    "data-href": "https://example.com/sy-ro",
+    textContent: "https://example.com/sy-ro",
+  });
+  const syRoBlock = makeTreeNode("div", { "data-node-id": "b-sy-ro", "custom-sy-readonly": "true" }, [
+    makeTreeNode("div", { contenteditable: "false", spellcheck: "false" }, [syRoLink]),
+  ]);
+
+  const wysiwyg = makeTreeNode(
+    "div",
+    { class: "protyle-wysiwyg", contenteditable: "false", "data-readonly": "false" },
+    [mobileBlock, spellRoBlock, syRoBlock],
+  );
+  const protyleRoot = makeTreeNode("div", { class: "protyle" }, [wysiwyg]);
+  const mobileProtyle = {
+    disabled: false,
+    element: protyleRoot,
+    wysiwyg: { element: wysiwyg },
+  };
+
+  // 1. Android / iPhone editable DOM yields both link and block menus
+  assert.equal(linkMenu.handler({ detail: { element: mobileLink, protyle: mobileProtyle } }).length, 1);
+  const mobileBatchItems = blockMenu.handler({ detail: { blockElements: [mobileBlock], protyle: mobileProtyle } });
+  assert.equal(mobileBatchItems.length, 1);
+  assert.equal(mobileBatchItems[0].label, "批量提取链接标题 (共 1 个)");
+
+  // 2. Locally locked blocks ([contenteditable="false"][spellcheck] and custom-sy-readonly="true") hide menus
+  assert.deepEqual(linkMenu.handler({ detail: { element: spellRoLink, protyle: mobileProtyle } }), []);
+  assert.deepEqual(linkMenu.handler({ detail: { element: syRoLink, protyle: mobileProtyle } }), []);
+  assert.deepEqual(blockMenu.handler({ detail: { blockElements: [spellRoBlock, syRoBlock], protyle: mobileProtyle } }), []);
+
+  // 3. Full-document data-readonly="true" hides both link and block menus
+  wysiwyg.setAttribute("data-readonly", "true");
+  assert.deepEqual(linkMenu.handler({ detail: { element: mobileLink, protyle: mobileProtyle } }), []);
+  assert.deepEqual(blockMenu.handler({ detail: { blockElements: [mobileBlock], protyle: mobileProtyle } }), []);
+  wysiwyg.setAttribute("data-readonly", "false");
+
+  // 4. protyle.lite === true fragment editor skips link menu generation and attaches zero listeners
+  const liteRoot = makeTreeNode("div", { class: "protyle" });
+  const liteWysiwyg = makeTreeNode("div", { class: "protyle-wysiwyg" });
+  const liteLink = makeTreeNode("span", {
+    "data-type": "a",
+    "data-href": "https://example.com/lite",
+    textContent: "https://example.com/lite",
+  });
+  const liteProtyle = {
+    lite: true,
+    disabled: false,
+    element: liteRoot,
+    wysiwyg: { element: liteWysiwyg },
+  };
+  assert.deepEqual(linkMenu.handler({ detail: { element: liteLink, protyle: liteProtyle } }), []);
+  mockPlugin.eventBus.emit("loaded-protyle-static", { protyle: liteProtyle });
+  assert.equal(liteRoot.listeners.length, 0);
+  assert.equal(liteWysiwyg.listeners.length, 0);
+
+  await feature.deactivate();
+});

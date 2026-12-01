@@ -993,3 +993,66 @@ test("C-BUG-04 & C-BUG-05: consecutive paste at inline SPAN[data-type] boundary 
     globalThis.Range = prevRange;
   }
 });
+
+test("Android / iPhone editable .protyle-wysiwyg[contenteditable=false][data-readonly=false] captures paste and blocks when data-readonly=true", () => {
+  const prevGetSelection = globalThis.getSelection;
+  try {
+    const doc = createMockDocument();
+    const editor = new MockElement("div", doc, {
+      class: "protyle-wysiwyg",
+      contenteditable: "false",
+      "data-readonly": "false",
+    });
+    doc.body.appendChild(editor);
+
+    const block = new MockElement("div", doc, { "data-node-id": "b-mobile" });
+    const editable = new MockElement("div", doc, { contenteditable: "true", spellcheck: "false" });
+    const text = new MockText("hello ", doc);
+    editable.appendChild(text);
+    block.appendChild(editable);
+    editor.appendChild(block);
+
+    const cursor = new MockRange();
+    cursor.setStart(text, text.length);
+    cursor.collapse(true);
+    globalThis.getSelection = () => createSelection(cursor);
+
+    let trackRangeCalls = 0;
+    const scope = new FeatureScope();
+    const capture = new PasteLinkCapture({
+      plugin: {},
+      scope,
+      isEnabled: () => true,
+      onLinksCaptured: () => {},
+      MutationObserver: class {
+        observe() {}
+        disconnect() {}
+      },
+    });
+
+    const protyle = {
+      disabled: false,
+      wysiwyg: { element: editor },
+      trackRange() {
+        trackRangeCalls += 1;
+        return { id: `h-${trackRangeCalls}` };
+      },
+      resolveTrackedRange() {
+        return { status: "invalid" };
+      },
+      releaseTrackedRange() {},
+    };
+    capture.attach(protyle);
+
+    editor.dispatchCapture("paste", createClipboardEvent("https://example.com/mobile", ""));
+    assert.equal(trackRangeCalls, 2);
+
+    editor.setAttribute("data-readonly", "true");
+    editor.dispatchCapture("paste", createClipboardEvent("https://example.com/mobile-ro", ""));
+    assert.equal(trackRangeCalls, 2);
+
+    scope.dispose();
+  } finally {
+    globalThis.getSelection = prevGetSelection;
+  }
+});

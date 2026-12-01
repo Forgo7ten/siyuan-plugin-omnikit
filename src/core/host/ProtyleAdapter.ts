@@ -2,6 +2,8 @@
  * Pure-function adapters for standard SiYuan Protyle editor contexts and signals.
  */
 
+import { isInsideProtectedContainer } from "./dom.ts";
+
 export interface ProtyleRunner {
   updateTransactionElement(element: Element, oldHTML: string): void | Promise<void>;
   flushPendingTransactions?: () => Promise<void>;
@@ -108,22 +110,136 @@ export function listEditorsSafe(
   }
 }
 
+function extractProtyleObject(target: any): any {
+  if (!target || typeof target !== "object") return undefined;
+  if (target.protyle && typeof target.protyle === "object") return target.protyle;
+  if ("menu" in target || "blockElements" in target) return undefined;
+  return target;
+}
+
+function hasClass(el: Element | null | undefined, className: string): boolean {
+  if (!el) return false;
+  if (el.classList?.contains?.(className) === true) return true;
+  const attrClass = el.getAttribute?.("class");
+  return typeof attrClass === "string" && attrClass.split(/\s+/).includes(className);
+}
+
+function isWysiwygRoot(el: Element | null | undefined, wysiwyg: unknown): boolean {
+  return Boolean(el && ((wysiwyg && el === wysiwyg) || hasClass(el, "protyle-wysiwyg")));
+}
+
+function isEditorBoundaryOrOutside(
+  el: Element | null | undefined,
+  node: Element,
+  wysiwyg: any,
+  protyleEl: unknown,
+): boolean {
+  if (!el) return true;
+  if (isWysiwygRoot(el, wysiwyg) || (protyleEl && el === protyleEl) || hasClass(el, "protyle")) {
+    return true;
+  }
+  if (typeof wysiwyg?.contains === "function" && wysiwyg.contains(node) && !wysiwyg.contains(el)) {
+    return true;
+  }
+  return false;
+}
+
+function isEditableContentDescendant(
+  candidate: Element,
+  scopeRoot: Element,
+  wysiwyg: any,
+  protyleEl: unknown,
+): boolean {
+  if (isInsideProtectedContainer(candidate)) return false;
+  const ro = candidate.closest?.('[custom-sy-readonly="true"]');
+  if (
+    ro &&
+    ro !== scopeRoot &&
+    !isEditorBoundaryOrOutside(ro, candidate, wysiwyg, protyleEl) &&
+    (typeof scopeRoot.contains !== "function" || scopeRoot.contains(ro))
+  ) {
+    return false;
+  }
+  return true;
+}
+
 /**
  * Checks whether a Protyle editor instance or target block/node is in read-only / locked mode.
  */
 export function isProtyleReadOnly(context: unknown, node?: Element | null): boolean {
-  const target = unwrapDetail(context);
-  const inner = unwrapProtyle(target);
-  if (inner?.disabled === true || target?.disabled === true) return true;
-  const wysiwyg = inner?.wysiwyg?.element;
-  if (
-    wysiwyg?.getAttribute?.("data-readonly") === "true" ||
-    wysiwyg?.getAttribute?.("contenteditable") === "false"
-  ) {
+  const siyuanGlobal = (
+    globalThis as { window?: { siyuan?: { config?: { readonly?: boolean }; isPublish?: boolean } } }
+  ).window?.siyuan;
+  if (siyuanGlobal?.config?.readonly === true || siyuanGlobal?.isPublish === true) {
     return true;
   }
-  if (node?.closest?.('[custom-sy-readonly="true"]')) return true;
-  if (node?.closest?.("[contenteditable]")?.getAttribute?.("contenteditable") === "false") return true;
+
+  const target = unwrapDetail(context);
+  const protyle = extractProtyleObject(target);
+  if (protyle?.disabled === true || target?.disabled === true) return true;
+
+  const protyleEl = protyle?.element;
+  if (protyleEl?.getAttribute?.("disabled-forever") === "true") return true;
+
+  const wysiwyg = protyle?.wysiwyg?.element;
+  const wysiwygReadonly = wysiwyg?.getAttribute?.("data-readonly");
+  if (wysiwygReadonly === "true") return true;
+  if (wysiwygReadonly !== "false" && wysiwyg?.getAttribute?.("custom-sy-readonly") === "true") {
+    return true;
+  }
+
+  if (!node || isWysiwygRoot(node, wysiwyg)) return false;
+
+  const roAncestor = node.closest?.('[custom-sy-readonly="true"]');
+  if (roAncestor && !isEditorBoundaryOrOutside(roAncestor, node, wysiwyg, protyleEl)) {
+    return true;
+  }
+
+  const ceAncestor = node.closest?.("[contenteditable]");
+  if (ceAncestor && !isEditorBoundaryOrOutside(ceAncestor, node, wysiwyg, protyleEl)) {
+    return ceAncestor.getAttribute?.("contenteditable") === "false";
+  }
+
+  if (typeof node.querySelectorAll === "function") {
+    let editableCandidates = Array.from(
+      node.querySelectorAll('[contenteditable="true"], [contenteditable="plaintext-only"]') ?? [],
+    );
+    if (editableCandidates.length === 0 && typeof node.querySelector === "function") {
+      const fallbackEditable = node.querySelector('[contenteditable="true"]');
+      if (fallbackEditable) editableCandidates = [fallbackEditable];
+    }
+    const hasEditableDescendant = editableCandidates.some(el =>
+      isEditableContentDescendant(el, node, wysiwyg, protyleEl),
+    );
+    if (!hasEditableDescendant) {
+      const lockedDescendants = node.querySelectorAll(
+        '[contenteditable="false"][spellcheck], [custom-sy-readonly="true"]',
+      );
+      if (
+        (lockedDescendants?.length ?? 0) > 0 ||
+        Boolean(node.querySelector?.('[contenteditable="false"][spellcheck]')) ||
+        Boolean(node.querySelector?.('[custom-sy-readonly="true"]'))
+      ) {
+        return true;
+      }
+    }
+  } else if (typeof node.querySelector === "function") {
+    const editableEl =
+      node.querySelector('[contenteditable="true"], [contenteditable="plaintext-only"]') ??
+      node.querySelector('[contenteditable="true"]');
+    const hasEditableDescendant = Boolean(
+      editableEl && isEditableContentDescendant(editableEl, node, wysiwyg, protyleEl),
+    );
+    if (!hasEditableDescendant) {
+      const hasLockedDescendant = Boolean(
+        node.querySelector('[contenteditable="false"][spellcheck], [custom-sy-readonly="true"]') ??
+          node.querySelector('[contenteditable="false"][spellcheck]') ??
+          node.querySelector('[custom-sy-readonly="true"]'),
+      );
+      if (hasLockedDescendant) return true;
+    }
+  }
+
   return false;
 }
 

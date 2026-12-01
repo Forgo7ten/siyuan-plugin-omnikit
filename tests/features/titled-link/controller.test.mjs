@@ -1573,3 +1573,161 @@ test("formatBatchSummary renders only non-zero parts in both locales and manual 
   assert.equal(notices.some(m => m.includes("链接标题提取完成")), false);
   scope.dispose();
 }));
+
+test("runBatch skips locally read-only child block links inside a mixed container block", async () => {
+  const prevDOMParser = globalThis.DOMParser;
+  try {
+    const matchSel = (node, selector) => {
+      const classes = (node.getAttribute?.("class") ?? "").split(/\s+/).filter(Boolean);
+      return selector.split(",").map(s => s.trim()).some(part => {
+        if (!part) return false;
+        if (part === 'span[data-type~="a"]') {
+          return node.tagName === "SPAN" && (node.getAttribute("data-type") ?? "").split(/\s+/).includes("a");
+        }
+        const tokens = part.match(/([.#]?[a-zA-Z0-9_-]+|\[[^\]]+\])/g);
+        if (!tokens || tokens.join("") !== part) return false;
+        return tokens.every(token => {
+          if (token.startsWith(".")) return classes.includes(token.slice(1));
+          const exactAttr = token.match(/^\[([a-zA-Z0-9_-]+)="([^"]*)"\]$/);
+          if (exactAttr) return node.getAttribute(exactAttr[1]) === exactAttr[2];
+          const bareAttr = token.match(/^\[([a-zA-Z0-9_-]+)\]$/);
+          if (bareAttr) return node.getAttribute(bareAttr[1]) !== null;
+          return node.tagName === token.toUpperCase();
+        });
+      });
+    };
+
+    const makeNode = (tagName, attrs = {}, children = []) => {
+      const attrMap = new Map(Object.entries(attrs));
+      const node = {
+        tagName: tagName.toUpperCase(),
+        isConnected: true,
+        parentNode: null,
+        children: [],
+        textContent: attrs.textContent ?? "",
+        classList: {
+          contains(name) {
+            return (attrMap.get("class") ?? "").split(/\s+/).filter(Boolean).includes(name);
+          },
+        },
+        getAttribute: name => (attrMap.has(name) ? attrMap.get(name) : null),
+        setAttribute: (name, value) => attrMap.set(name, String(value)),
+        removeAttribute: name => attrMap.delete(name),
+        getAttributeNames: () => [...attrMap.keys()],
+        contains(other) {
+          let cur = other;
+          while (cur) {
+            if (cur === node) return true;
+            cur = cur.parentNode;
+          }
+          return false;
+        },
+        closest(selector) {
+          let cur = node;
+          while (cur) {
+            if (matchSel(cur, selector)) return cur;
+            cur = cur.parentNode;
+          }
+          return null;
+        },
+        querySelectorAll(selector) {
+          const out = [];
+          const walk = parent => {
+            for (const child of parent.children) {
+              if (matchSel(child, selector)) out.push(child);
+              walk(child);
+            }
+          };
+          walk(node);
+          return out;
+        },
+        querySelector(selector) {
+          return node.querySelectorAll(selector)[0] ?? null;
+        },
+        appendChild(child) {
+          child.parentNode = node;
+          node.children.push(child);
+          return child;
+        },
+        get outerHTML() {
+          return `<${tagName} data-node-id="${attrMap.get("data-node-id") ?? ""}">${node.textContent}</${tagName}>`;
+        },
+      };
+      for (const c of children) node.appendChild(c);
+      return node;
+    };
+
+    const editableLink = makeNode("span", {
+      "data-type": "a",
+      "data-href": "https://example.com/editable",
+      textContent: "https://example.com/editable",
+    });
+    const editableBlock = makeNode("div", { "data-node-id": "b-edit-child" }, [
+      makeNode("div", { contenteditable: "true", spellcheck: "false" }, [editableLink]),
+    ]);
+
+    const lockedLink = makeNode("span", {
+      "data-type": "a",
+      "data-href": "https://example.com/locked",
+      textContent: "https://example.com/locked",
+    });
+    const lockedBlock = makeNode("div", { "data-node-id": "b-ro-child", "custom-sy-readonly": "true" }, [
+      makeNode("div", { contenteditable: "false", spellcheck: "false" }, [lockedLink]),
+    ]);
+
+    const containerBlock = makeNode("div", { "data-node-id": "b-quote", "data-type": "NodeBlockquote" }, [
+      editableBlock,
+      lockedBlock,
+    ]);
+    const wysiwyg = makeNode("div", { class: "protyle-wysiwyg", contenteditable: "false", "data-readonly": "false" }, [
+      containerBlock,
+    ]);
+
+    const transactions = [];
+    const protyle = {
+      disabled: false,
+      block: { rootID: "root", box: "notebook" },
+      notebookId: "notebook",
+      wysiwyg: { element: wysiwyg },
+      updateTransactionElement(element, oldHTML) {
+        transactions.push({ blockID: element.getAttribute("data-node-id"), oldHTML });
+      },
+    };
+
+    const fetchedUrls = [];
+    const notices = [];
+    const scope = new FeatureScope();
+    const { readFile } = await import("node:fs/promises");
+    const { translate } = await import("../../../src/i18n/translate.ts");
+    const zh = JSON.parse(await readFile(new URL("../../../src/i18n/zh-CN.json", import.meta.url), "utf8"));
+
+    const controller = new TitledLinkController({
+      settings: {
+        getFeature: () => ({ auto: { enabled: true }, replaceTitle: false, fallbackToHostname: false }),
+        getUserAgent: () => "UA",
+      },
+      logger: { warn() {}, debug() {} },
+    }, scope, {
+      frontend: () => "desktop",
+      notify: msg => notices.push(msg),
+      translate: (key, values) => translate(zh, key, values),
+      fetchImpl: async url => {
+        fetchedUrls.push(String(url));
+        return htmlResponse("Editable Only Title");
+      },
+      kernel: { post: async () => ({ data: { rootID: "root", box: "notebook" } }) },
+    });
+
+    await controller.runBatch([containerBlock], protyle);
+
+    assert.deepEqual(fetchedUrls, ["https://example.com/editable"]);
+    assert.equal(editableLink.textContent, "Editable Only Title");
+    assert.equal(lockedLink.textContent, "https://example.com/locked");
+    assert.equal(transactions.length, 1);
+    assert.equal(transactions[0].blockID, "b-edit-child");
+    assert.deepEqual(notices, ["链接标题提取完成：共 1 个，成功 1 个（更新 1 个）"]);
+    scope.dispose();
+  } finally {
+    globalThis.DOMParser = prevDOMParser;
+  }
+});

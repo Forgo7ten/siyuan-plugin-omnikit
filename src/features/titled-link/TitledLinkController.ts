@@ -1,7 +1,13 @@
 import type { FeatureContext } from "../../core/framework/FeatureContext.ts";
 import type { FeatureScope } from "../../core/framework/FeatureScope.ts";
 import type { KernelClient } from "../../core/host/KernelClient.ts";
-import { combineSignals, resolveEditorRootID, resolveNotebookID, resolveProtyleRunner } from "../../core/host/ProtyleAdapter.ts";
+import {
+  combineSignals,
+  isProtyleReadOnly,
+  resolveEditorRootID,
+  resolveNotebookID,
+  resolveProtyleRunner,
+} from "../../core/host/ProtyleAdapter.ts";
 import { isInsideProtectedContainer } from "../../core/host/dom.ts";
 import { countBatchResults, formatBatchSummary } from "./policy/batchSummary.ts";
 import { isAutomaticLinkCandidate, isHttpUrl } from "./policy/paste-range.ts";
@@ -110,7 +116,12 @@ export class TitledLinkController {
     }
     const candidates = [...new Set(links)].filter(link => {
       const href = link?.getAttribute?.("data-href") ?? "";
-      return isHttpUrl(href) && !isInsideProtectedContainer(link) && isAutomaticLinkCandidate(link?.textContent ?? "", href);
+      return (
+        isHttpUrl(href) &&
+        !isInsideProtectedContainer(link) &&
+        !isProtyleReadOnly(protyle, link) &&
+        isAutomaticLinkCandidate(link?.textContent ?? "", href)
+      );
     });
     if (candidates.length === 0) {
       this.context.logger?.debug?.("粘贴链接筛选后无自动抓取候选，跳过", { inputCount: links.length });
@@ -150,7 +161,12 @@ export class TitledLinkController {
 
     try {
       const links = [...new Set(eligibleBlocks.flatMap(block => [...block.querySelectorAll<HTMLElement>('span[data-type~="a"]')]))]
-        .filter(link => isHttpUrl(link.getAttribute("data-href") ?? "") && !isInsideProtectedContainer(link));
+        .filter(
+          link =>
+            isHttpUrl(link.getAttribute("data-href") ?? "") &&
+            !isInsideProtectedContainer(link) &&
+            !isProtyleReadOnly(protyle, link),
+        );
       if (links.length === 0) {
         this.context.logger?.debug?.("批量提取链接标题：未找到有效 HTTP(S) 链接");
         return;
@@ -285,6 +301,11 @@ export class TitledLinkController {
     const href = link?.getAttribute?.("data-href");
     const text = link?.textContent;
     this.context.logger?.debug?.("开始处理链接标题", { href, text, mode: "manual" });
+    if (isProtyleReadOnly(protyle, link)) {
+      this.context.logger?.debug?.("目标编辑器或链接处于只读状态，跳过手动提取", { href, text });
+      this.notify(this.t("titledLink.failed"));
+      return "failed";
+    }
     const target = captureLinkTarget(link, protyle);
     if (!target) {
       const block = link?.closest<HTMLElement>("[data-node-id]");

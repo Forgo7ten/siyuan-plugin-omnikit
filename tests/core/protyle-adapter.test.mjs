@@ -195,25 +195,223 @@ test("combineSignals combines signals natively with AbortSignal.any", () => {
 });
 
 
-test("isProtyleReadOnly detects disabled editor, read-only wysiwyg, and non-editable block nodes", () => {
+function matchesSelector(el, selector) {
+  const classes = (el.getAttribute?.("class") ?? "").split(/\s+/).filter(Boolean);
+  return selector.split(",").map(s => s.trim()).some(part => {
+    if (!part) return false;
+    const tokens = part.match(/([.#]?[a-zA-Z0-9_-]+|\[[^\]]+\])/g);
+    if (!tokens || tokens.join("") !== part) return false;
+    return tokens.every(token => {
+      if (token.startsWith(".")) return classes.includes(token.slice(1));
+      const exactAttr = token.match(/^\[([a-zA-Z0-9_-]+)="([^"]*)"\]$/);
+      if (exactAttr) return el.getAttribute?.(exactAttr[1]) === exactAttr[2];
+      const bareAttr = token.match(/^\[([a-zA-Z0-9_-]+)\]$/);
+      if (bareAttr) return el.getAttribute?.(bareAttr[1]) !== null;
+      return el.tagName === token.toUpperCase();
+    });
+  });
+}
+
+function createDomNode(tagName, attrs = {}, children = []) {
+  const attrMap = new Map(Object.entries(attrs));
+  const node = {
+    tagName: tagName.toUpperCase(),
+    parentNode: null,
+    children: [],
+    classList: {
+      contains(name) {
+        return (attrMap.get("class") ?? "").split(/\s+/).filter(Boolean).includes(name);
+      },
+    },
+    getAttribute(name) {
+      return attrMap.has(name) ? attrMap.get(name) : null;
+    },
+    setAttribute(name, value) {
+      attrMap.set(name, String(value));
+    },
+    contains(other) {
+      let cur = other;
+      while (cur) {
+        if (cur === node) return true;
+        cur = cur.parentNode;
+      }
+      return false;
+    },
+    closest(selector) {
+      let cur = node;
+      while (cur) {
+        if (matchesSelector(cur, selector)) return cur;
+        cur = cur.parentNode;
+      }
+      return null;
+    },
+    querySelectorAll(selector) {
+      const result = [];
+      const walk = parent => {
+        for (const child of parent.children) {
+          if (matchesSelector(child, selector)) result.push(child);
+          walk(child);
+        }
+      };
+      walk(node);
+      return result;
+    },
+    querySelector(selector) {
+      return node.querySelectorAll(selector)[0] ?? null;
+    },
+    appendChild(child) {
+      child.parentNode = node;
+      node.children.push(child);
+      return child;
+    },
+  };
+  for (const child of children) node.appendChild(child);
+  return node;
+}
+
+test("isProtyleReadOnly enforces editor-level and node-level dual read-only contract across desktop, mobile, temp-unlock, and protected containers", () => {
+  // 1. Editor-level locks
   assert.equal(isProtyleReadOnly({ disabled: true }), true);
   assert.equal(isProtyleReadOnly({ protyle: { disabled: true } }), true);
   assert.equal(
-    isProtyleReadOnly({ protyle: { wysiwyg: { element: { getAttribute: k => (k === "data-readonly" ? "true" : null) } } } }),
+    isProtyleReadOnly({
+      protyle: {
+        disabled: false,
+        element: createDomNode("div", { class: "protyle", "disabled-forever": "true" }),
+      },
+    }),
     true,
   );
   assert.equal(
-    isProtyleReadOnly({ protyle: { wysiwyg: { element: { getAttribute: k => (k === "contenteditable" ? "false" : null) } } } }),
+    isProtyleReadOnly({
+      protyle: {
+        disabled: false,
+        wysiwyg: { element: createDomNode("div", { class: "protyle-wysiwyg", "data-readonly": "true" }) },
+      },
+    }),
     true,
   );
-  const roBlock = {
-    closest(sel) {
-      if (sel === "[contenteditable]") return { getAttribute: () => "false" };
-      return null;
-    },
+  // custom-sy-readonly="true" on wysiwyg without explicit data-readonly="false" is read-only
+  assert.equal(
+    isProtyleReadOnly({
+      protyle: {
+        disabled: false,
+        wysiwyg: { element: createDomNode("div", { class: "protyle-wysiwyg", "custom-sy-readonly": "true" }) },
+      },
+    }),
+    true,
+  );
+
+  // Global window.siyuan.config.readonly and window.siyuan.isPublish
+  const prevWindow = globalThis.window;
+  try {
+    globalThis.window = { siyuan: { config: { readonly: true }, isPublish: false } };
+    assert.equal(isProtyleReadOnly({ protyle: { disabled: false } }), true);
+
+    globalThis.window = { siyuan: { config: { readonly: false }, isPublish: true } };
+    assert.equal(isProtyleReadOnly({ protyle: { disabled: false } }), true);
+  } finally {
+    globalThis.window = prevWindow;
+  }
+
+  // Event detail missing `protyle` (e.g. menu detail with `detail.element` = inline link) must NOT treat detail.element as .protyle[disabled-forever]
+  assert.equal(
+    isProtyleReadOnly({
+      detail: {
+        menu: {},
+        element: { getAttribute: () => "true" },
+      },
+    }),
+    false,
+  );
+
+  // 2. Android / iPhone editable state: .protyle-wysiwyg[contenteditable="false"][data-readonly="false"] with disabled: false
+  const mobileLink = createDomNode("span", { "data-type": "a", "data-href": "https://example.com" });
+  const mobileEditable = createDomNode("div", { contenteditable: "true", spellcheck: "false" }, [mobileLink]);
+  const mobileAttr = createDomNode("div", { class: "protyle-attr", contenteditable: "false" });
+  const mobileBlock = createDomNode("div", { "data-node-id": "20260101000000-mobblk" }, [mobileEditable, mobileAttr]);
+  const mobileWysiwyg = createDomNode(
+    "div",
+    { class: "protyle-wysiwyg", contenteditable: "false", "data-readonly": "false" },
+    [mobileBlock],
+  );
+  const mobileProtyle = {
+    disabled: false,
+    element: createDomNode("div", { class: "protyle" }, [mobileWysiwyg]),
+    wysiwyg: { element: mobileWysiwyg },
   };
-  assert.equal(isProtyleReadOnly({ protyle: { disabled: false } }, roBlock), true);
-  assert.equal(isProtyleReadOnly({ protyle: { disabled: false } }, { closest: () => null }), false);
+  assert.equal(isProtyleReadOnly(mobileProtyle), false);
+  assert.equal(isProtyleReadOnly(mobileProtyle, mobileWysiwyg), false);
+  assert.equal(isProtyleReadOnly(mobileProtyle, mobileBlock), false);
+  assert.equal(isProtyleReadOnly(mobileProtyle, mobileLink), false);
+
+  // 3. Default read-only mode + temporary unlock (enableProtyle): wysiwyg keeps custom-sy-readonly="true" & contenteditable="false",
+  // while disabled: false and data-readonly="false"
+  const unlockedEditableLink = createDomNode("span", { "data-type": "a", "data-href": "https://example.com/ok" });
+  const unlockedEditableDiv = createDomNode("div", { contenteditable: "true", spellcheck: "false" }, [unlockedEditableLink]);
+  const unlockedOuterBlock = createDomNode("div", { "data-node-id": "20260101000000-unl1" }, [unlockedEditableDiv]);
+  const localLockedLink = createDomNode("span", { "data-type": "a", "data-href": "https://example.com/ro" });
+  const localLockedDiv = createDomNode("div", { contenteditable: "false", spellcheck: "false" }, [localLockedLink]);
+  const localLockedBlock = createDomNode(
+    "div",
+    { "data-node-id": "20260101000000-ro1", "custom-sy-readonly": "true" },
+    [localLockedDiv],
+  );
+  const tempUnlockedWysiwyg = createDomNode(
+    "div",
+    {
+      class: "protyle-wysiwyg",
+      "data-readonly": "false",
+      "custom-sy-readonly": "true",
+      contenteditable: "false",
+    },
+    [unlockedOuterBlock, localLockedBlock],
+  );
+  const tempUnlockedProtyle = {
+    disabled: false,
+    element: createDomNode("div", { class: "protyle" }, [tempUnlockedWysiwyg]),
+    wysiwyg: { element: tempUnlockedWysiwyg },
+  };
+  assert.equal(isProtyleReadOnly(tempUnlockedProtyle), false);
+  assert.equal(isProtyleReadOnly(tempUnlockedProtyle, unlockedOuterBlock), false);
+  assert.equal(isProtyleReadOnly(tempUnlockedProtyle, unlockedEditableLink), false);
+  assert.equal(isProtyleReadOnly(tempUnlockedProtyle, localLockedBlock), true);
+  assert.equal(isProtyleReadOnly(tempUnlockedProtyle, localLockedLink), true);
+
+  // 4. Protected container exclusion: locked outer container containing only [contenteditable="false"][spellcheck] and .av__cursor[contenteditable="true"] inside .av
+  const avCursor = createDomNode("div", { class: "av__cursor", contenteditable: "true" });
+  const avContainer = createDomNode("div", { class: "av", "data-type": "NodeAttributeView" }, [avCursor]);
+  const lockedChild = createDomNode("div", { contenteditable: "false", spellcheck: "false" });
+  const lockedContainerBlock = createDomNode(
+    "div",
+    { "data-node-id": "20260101000000-avlock" },
+    [lockedChild, avContainer],
+  );
+  mobileWysiwyg.appendChild(lockedContainerBlock);
+  assert.equal(isProtyleReadOnly(mobileProtyle, lockedContainerBlock), true);
+
+  // 5. Floating popover editor boundary isolation: inner editable block must not inherit outer locked wysiwyg
+  const floatLink = createDomNode("span", { "data-type": "a", "data-href": "https://example.com/float" });
+  const floatBlock = createDomNode("div", { "data-node-id": "20260101000000-flt" }, [
+    createDomNode("div", { contenteditable: "true", spellcheck: "false" }, [floatLink]),
+  ]);
+  const floatWysiwyg = createDomNode(
+    "div",
+    { class: "protyle-wysiwyg", contenteditable: "false", "data-readonly": "false" },
+    [floatBlock],
+  );
+  const outerLockedWysiwyg = createDomNode(
+    "div",
+    { class: "protyle-wysiwyg", "custom-sy-readonly": "true" },
+    [createDomNode("div", { class: "protyle" }, [floatWysiwyg])],
+  );
+  assert.ok(outerLockedWysiwyg.contains(floatLink));
+  const floatProtyle = {
+    disabled: false,
+    element: floatWysiwyg.parentNode,
+    wysiwyg: { element: floatWysiwyg },
+  };
+  assert.equal(isProtyleReadOnly(floatProtyle, floatLink), false);
 });
 
 test("flushProtyleTransactions flushes direct, nested, and IProtyle getInstance runners", async () => {

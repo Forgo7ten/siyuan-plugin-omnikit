@@ -3,6 +3,7 @@ import { isAbortError } from "../../../core/feedback/UiFeedback.ts";
 import { isInsideProtectedContainer } from "../../../core/host/dom.ts";
 import { getKernelOutcome } from "../../../core/host/kernelOutcome.ts";
 import { Logger } from "../../../core/host/Logger.ts";
+import { isProtyleReadOnly } from "../../../core/host/ProtyleAdapter.ts";
 import {
   isUpdateCurrent,
   linkElements,
@@ -85,6 +86,10 @@ export async function commitInactiveTitles(
     }
     const block = parseBlockFromDOM(response.data.dom, first.blockID);
     if (!block) return failed();
+    if (isProtyleReadOnly(undefined, block)) {
+      Logger.shared.debug("后台写前校验块处于只读状态，阻断写入", { blockID: first.blockID });
+      return failed();
+    }
     stripRenderOnlyAttributes(block);
     if (first.originalBlockHTML !== undefined) {
       const baseline = parseBlockFromDOM(first.originalBlockHTML, first.blockID);
@@ -104,6 +109,13 @@ export async function commitInactiveTitles(
       }
       const { target } = updates[i];
       const link = links[target.ordinal];
+      if (link && isProtyleReadOnly(undefined, link)) {
+        Logger.shared.debug("后台写前校验链接处于只读状态，阻断写入", {
+          blockID: first.blockID,
+          ordinal: target.ordinal,
+        });
+        return failed();
+      }
       if (
         !link ||
         isInsideProtectedContainer(link) ||
