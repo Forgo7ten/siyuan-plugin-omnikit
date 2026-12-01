@@ -232,6 +232,16 @@ export class DocumentDiffSession implements ViewportSliceSyncHost {
         }, { capture: true });
       }
       addListener(scroller, "scroll", () => this.scheduleOverlayRedraw(false), { passive: true });
+      if (protyleEl !== scroller) {
+        addListener(
+          protyleEl,
+          "scroll",
+          (event: Event) => {
+            if (event.target !== scroller) this.scheduleOverlayRedraw(false);
+          },
+          { capture: true, passive: true },
+        );
+      }
       this.paneCleanups.push(
         bindProtyleScrollGestures(protyleEl, side, (s, trigger, isStatic) =>
           this.sliceSync.recordUserScrollIntent(s, trigger, isStatic),

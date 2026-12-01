@@ -237,20 +237,21 @@ src/features/document-diff/
 1. **通道一：CSS Custom Highlight API（文本级精确着色）**：
    - 每个比较侧注册由 `createRuntimeId(\`omnikit-diff-${side}\`)` 生成的会话私有唯一键（与思源自带的 `search-mark-*` 隔离）；
    - 在 `.protyle` 根节点下挂载会话私有 `<style>`：
-     - 左侧：`color-mix(in srgb, var(--b3-theme-error) 18%, transparent)`；
-     - 右侧：`color-mix(in srgb, var(--b3-theme-success) 18%, transparent)`；
+     - 左侧：`color-mix(in srgb, var(--b3-theme-error) 20%, transparent)`；
+     - 右侧：`color-mix(in srgb, var(--b3-theme-success) 20%, transparent)`；
    - 构造 `Range` 时遍历目标 `[data-node-id]` 内的可编辑文本与软换行 `<br>`（跳过 `.protyle-attr`、`.protyle-action`、`[contenteditable="false"]`、`[data-type~="inline-math"]` 及嵌套子块），剥离零宽边界符并建立净字符偏移到原始 `Text` 节点偏移的精确映射表，核验块内可见文本（兼容 `.hljs` 末尾单换行）与抽取快照的逻辑行拼接一致后生成 `Range` 加入 `Highlight` 集合；若偏移无法唯一证明，不猜测文本位置，安全回退至通道二整块着色。
-2. **通道二：`.protyle` 外置绝对定位只读浮层（块级背景、左侧指示条、图片高亮框与聚焦框）**：
+2. **通道二：`.protyle` 外置绝对定位只读浮层（块级背景、单侧空行浮层、左侧指示条、图片高亮框与聚焦框）**：
    - 在 `.protyle` 根节点下（`.protyle-content` 同级，位于编辑区 DOM 树之外）挂载 `div.omnikit-document-diff-overlay`（`position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 2`）；
-   - 按可视视口裁剪（`[viewport.top, viewport.bottom]`）绘制各可见差异块及块内变更图片（`span[data-type~="img"]`）的几何投影框：
-     - **`left-only` / `right-only` 整块与单侧表格行**：左侧 `3px solid` 错误红/成功绿边框 + `15%` 混合底色，并对该块或 `<tr>` 表格行直属的 `.img[data-type~="img"]` 元素叠加 `image-diff` 对应侧边框与弱底色框；
-     - **`modified` 块与修改表格行**：左侧 `3px solid var(--b3-theme-primary)` 指示条（对齐思源 `[data-history-diff~="modified"]`）；绘制时按 `DiffHunk.pairedUnits` 解析显式配对单元：当成对逻辑行完成精确二级 LCS 比对且实时文本经核验一致时，仅对存在新增或删除字符的一侧绘制行内 `CSS.highlights`（单侧纯插入或纯删除时，未发生字符删改的对侧仅展示左侧 `3px` 主色指示条，不涂满整行或整块底色）；同一 `"modified"` 差异组内的单侧未配对非空行在文本核验通过时按该行范围绘制 `CSS.highlights` 并展示左侧 `3px` 主色指示条，单侧未配对空行（含代码块末尾空行或内部空行）在实时文本核验通过且支持 `CSS.highlights` 时同样仅展示左侧 `3px` 主色指示条而不升级整块底色；仅当文本完全相同而纯格式/属性变更、块属无可见文本节点的独立图片/图表渲染 `render-node`/音视频/HTML/数据库块、运行环境无 `CSS.highlights` 或实时文本偏移无法唯一证明时，补充 `12%` 左红/右绿弱底色，并结合括号转义后的 `img(...)` 标记与同块前置行的累计图片偏移对 `[data-node-id]` 或 `<tr>` 表格行直属的发生变更的 `.img[data-type~="img"]` 元素精准叠加对应侧边框与弱底色框；
+   - 按可视视口裁剪（`[viewport.top, viewport.bottom]`）绘制各可见差异块、代码块内单侧空行及块内变更图片（`span[data-type~="img"]`）的几何投影框：
+     - **`left-only` / `right-only` 整块与单侧表格行**：左侧 `3px solid` 错误红/成功绿边框 + `15%` 混合底色，并对该块或 `<tr>` 表格行直属的 `.img[data-type~="img"]` 元素叠加 `image-diff` 对应侧边框与弱底色框；多行块内的局部单侧非空行在文本核验通过时绘制该行 `CSS.highlights` 并展示左侧 `3px` 主色指示条；
+     - **普通代码块单侧未配对空行 (`code-empty-line`)**：针对普通 `NodeCodeBlock` 内局部 `left-only` / `right-only` 空行及 `"modified"` 差异组中的未配对空行（`!pairedUnit && unit.text.length === 0`），经 `resolveEmptyLineDomRange` 核验实时文本一致后定位该空行对应 `\n` 槽位的单字符 `Range`；当 `Range.getBoundingClientRect()` 返回有效非零高度时，以该字符矩形垂直中点与可编辑代码区计算行高（`line-height`）构造水平覆盖 `.code-block`、纵向经视口与 `.hljs` 容器双重裁剪的单行浮层横条（左侧 `3px solid` 错误红/成功绿边框 + `15%` 混合底色），单独因空行产生差异的代码块仅渲染该单行浮层而不挂接整块 `modified` 竖条；若运行环境无有效字符几何高度，则回退块级 `3px` 主色指示条（实时文本未核验通过时回退 `modified-fill`）；
+     - **`modified` 块与修改表格行**：左侧 `3px solid var(--b3-theme-primary)` 指示条（对齐思源 `[data-history-diff~="modified"]`）；绘制时按 `DiffHunk.pairedUnits` 解析显式配对单元：当成对逻辑行完成精确二级 LCS 比对且实时文本经核验一致时，仅对存在新增或删除字符的一侧绘制行内 `CSS.highlights`（单侧纯插入或纯删除时，未发生字符删改的对侧仅展示左侧 `3px` 主色指示条，不涂满整行或整块底色）；同一 `"modified"` 差异组内的单侧未配对非空行在文本核验通过时按该行范围绘制 `CSS.highlights` 并展示左侧 `3px` 主色指示条，普通段落等非代码块内的单侧未配对空行在实时文本核验通过且支持 `CSS.highlights` 时展示左侧 `3px` 主色指示条而不升级整块底色；仅当文本完全相同而纯格式/属性变更（含空行成对配对的代码语言变更）、块属无可见文本节点的独立图片/图表渲染 `render-node`/音视频/HTML/数据库块、运行环境无 `CSS.highlights` 或实时文本偏移无法唯一证明时，补充 `12%` 左红/右绿弱底色，并结合括号转义后的 `img(...)` 标记与同块前置行的累计图片偏移对 `[data-node-id]` 或 `<tr>` 表格行直属的发生变更的 `.img[data-type~="img"]` 元素精准叠加对应侧边框与弱底色框；
      - **`title` 差异**：在 `protyle.title.element` 投影位置绘制 `3px solid var(--b3-theme-primary)` 与对应侧红/绿弱底色；
      - **`unresolved` 待核对块**：左侧 `3px dashed var(--b3-theme-warning)` + `10%` 警示弱底色；
      - **当前聚焦差异组 (`focusedHunkKey`)**：附加 `2px solid var(--b3-theme-primary)` 聚焦脉冲边框（复刻思源 `history-diff-focus` 关键帧动画）；
 3. **分类筛选联动与虚拟滚动自适应**：
    - 传入当前激活的 `DiffFilter`（`"all" | "removed" | "added" | "modified" | "unresolved"`），非命中分类的差异组跳过绘制（与思源 `docDiff.ts:218-246` 筛选隐藏行为一致）；
-   - 监听 `wysiwyg.element` 的 `MutationObserver`、编辑器容器的 `ResizeObserver` 与 `contentElement` 的 `scroll` 事件（经 `requestAnimationFrame` 合并节流）：当虚拟滚动动态插入新块时重新绑定 `Range` 与块投影，普通像素滚动仅更新浮层几何坐标。
+   - 监听 `wysiwyg.element` 的 `MutationObserver`、编辑器容器的 `ResizeObserver` 与 `protyle.element` 捕获期的 `scroll` 事件（覆盖主编辑区纵向滚动与 `max-height` 代码块内部 `.hljs` 滚动，经 `requestAnimationFrame` 合并节流）：当虚拟滚动动态插入新块时重新绑定 `Range` 与块投影，普通像素滚动仅更新浮层几何坐标。
 
 ---
 

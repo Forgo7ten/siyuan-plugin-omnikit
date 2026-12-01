@@ -108,6 +108,8 @@ class DomElemNode {
       if (exact && this.getAttribute(exact[1]) === exact[2]) return true;
       const word = /^\[([a-zA-Z0-9_-]+)~="([^"]+)"\]$/.exec(s);
       if (word && (this.getAttribute(word[1]) ?? "").split(/\s+/).includes(word[2])) return true;
+      const hasAttr = /^\[([a-zA-Z0-9_-]+)\]$/.exec(s);
+      if (hasAttr && this.hasAttribute(hasAttr[1])) return true;
       if (this.tagName === s.toUpperCase()) return true;
     }
     return false;
@@ -169,11 +171,50 @@ function readRangeText(range) {
   return result;
 }
 
-function withHighlightDomEnv(fn) {
+function computeMockRangeRect(range, lineHeight = 22) {
+  const startNode = range.startContainer;
+  if (!startNode) return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
+  let editable = startNode.parentElement;
+  while (editable && editable.getAttribute?.("contenteditable") !== "true") {
+    editable = editable.parentElement;
+  }
+  const hljs = editable?.closest?.(".hljs");
+  const block = editable?.closest?.("[data-node-id]");
+  if (!editable || !hljs || !block) {
+    return { left: 0, top: 0, right: 0, bottom: 0, width: 0, height: 0 };
+  }
+  let lineIndex = 0;
+  let done = false;
+  const walk = node => {
+    if (done) return;
+    if (node.nodeType === 3) {
+      const end = node === startNode ? range.startOffset : node.data.length;
+      for (let i = 0; i < end; i++) {
+        if (node.data[i] === "\n") lineIndex++;
+      }
+      if (node === startNode) done = true;
+      return;
+    }
+    for (const child of node.childNodes ?? []) walk(child);
+  };
+  walk(editable);
+  const baseTop = (editable._rect?.top ?? hljs._rect.top + 16) + lineIndex * lineHeight;
+  return {
+    left: block._rect.left + 14,
+    top: baseTop + 3,
+    right: block._rect.left + 14,
+    bottom: baseTop + 19,
+    width: 0,
+    height: 16,
+  };
+}
+
+function withHighlightDomEnv(fn, options = {}) {
   const prevDoc = globalThis.document;
   const prevNode = globalThis.Node;
   const prevCSS = globalThis.CSS;
   const prevHighlight = globalThis.Highlight;
+  const prevGetComputedStyle = globalThis.getComputedStyle;
 
   const registry = new Map();
   globalThis.Node = { TEXT_NODE: 3, ELEMENT_NODE: 1 };
@@ -189,10 +230,14 @@ function withHighlightDomEnv(fn) {
     }
   };
   globalThis.CSS = { highlights: registry };
+  if (options.enableLineRects) {
+    const lh = options.lineHeight ?? 22;
+    globalThis.getComputedStyle = () => ({ lineHeight: `${lh}px` });
+  }
   globalThis.document = {
     createElement: tag => new DomElemNode(tag),
     createRange() {
-      return {
+      const r = {
         startContainer: null,
         startOffset: 0,
         endContainer: null,
@@ -206,6 +251,10 @@ function withHighlightDomEnv(fn) {
           this.endOffset = offset;
         },
       };
+      if (options.enableLineRects) {
+        r.getBoundingClientRect = () => computeMockRangeRect(r, options.lineHeight ?? 22);
+      }
+      return r;
     },
   };
 
@@ -216,6 +265,7 @@ function withHighlightDomEnv(fn) {
     globalThis.Node = prevNode;
     globalThis.CSS = prevCSS;
     globalThis.Highlight = prevHighlight;
+    globalThis.getComputedStyle = prevGetComputedStyle;
   }
 }
 
@@ -228,9 +278,18 @@ function buildLiveCodeBlock(id, lang, codeWithLiveTrailingNewline, top = 20, hei
   action.append(langSpan);
 
   const hljs = new DomElemNode("DIV", { class: "hljs" });
+  hljs._rect = { ...block._rect };
   const lineNums = new DomElemNode("DIV", { class: "protyle-linenumber__rows", contenteditable: "false" });
   lineNums.append(new DomElemNode("SPAN"), new DomElemNode("SPAN"));
   const editable = new DomElemNode("DIV", { contenteditable: "true" });
+  editable._rect = {
+    left: block._rect.left + 14,
+    top: top + 16,
+    right: block._rect.right - 14,
+    bottom: top + height - 16,
+    width: block._rect.width - 28,
+    height: Math.max(22, height - 32),
+  };
   // Split across multiple syntax-highlight `<span>` elements like SiYuan `highlightRender.ts`
   const mid = Math.floor(codeWithLiveTrailingNewline.length / 2);
   const s1 = new DomElemNode("SPAN", { class: "hljs-keyword" });
@@ -274,6 +333,8 @@ function inspectPaintedSide(protyle, registry) {
     borderInlineStart: box.style.borderInlineStart,
     backgroundColor: box.style["background-color"] || box.style.backgroundColor || "",
     top: box.style.top,
+    height: box.style.height,
+    animation: box.style.animation || "",
   }));
   let ranges = [];
   for (const [, hl] of registry) {
@@ -570,4 +631,133 @@ test("retains whole-block weak fill for pure code-language or heading-level form
     assert.equal(leftVisual.ranges.length, 0);
     leftPainter.dispose();
   });
+});
+
+test("code block differing only by extra blank line (trailing or inner) highlights ONLY that single empty line row with side tone", () => {
+  const leftRoot = "20261127002236-tn36wfm";
+  const rightRoot = "20251012192403-pnfapmk";
+  const leftCodeID = "20261127003412-9ev5d74";
+  const rightCodeID = "20251012192403-8jfgau0";
+  const leftParaID = "20261127003412-v13o5tu";
+  const rightParaID = "20251012192403-tioejl0";
+
+  const codeBody = [
+    "private Bundle mExtras;",
+    "public @Nullable String getStringExtra(String name) {",
+    "    return mExtras == null ? null : mExtras.getString(name);",
+    "}",
+  ].join("\n");
+
+  // 1. Merged `modified` hunk case: right code block has 1 extra trailing blank line AND next paragraph is modified
+  const leftHtml = `
+    <div data-node-id="${leftCodeID}" data-type="NodeCodeBlock"><div class="protyle-action"><span class="protyle-action__language">java</span></div><div class="hljs"><div contenteditable="true">${codeBody}\n</div></div></div>
+    <div data-node-id="${leftParaID}" data-type="NodeParagraph"><div contenteditable="true">② BaseBundle.getString：首先调用 <code>unparcel()</code>。</div></div>
+  `;
+  const rightHtml = `
+    <div data-node-id="${rightCodeID}" data-type="NodeCodeBlock"><div class="protyle-action"><span class="protyle-action__language">java</span></div><div class="hljs"><div contenteditable="true">${codeBody}\n\n</div></div></div>
+    <div data-node-id="${rightParaID}" data-type="NodeParagraph"><div contenteditable="true">BaseBundle.getString：首先调用unparcel()</div></div>
+  `;
+
+  const leftExt = extractBlockDomUnits(leftRoot, leftHtml);
+  const rightExt = extractBlockDomUnits(rightRoot, rightHtml);
+  const diff = alignUnits(leftExt.units, rightExt.units);
+  assert.equal(diff.hunks.length, 1);
+  assert.equal(diff.hunks[0].kind, "modified");
+
+  withHighlightDomEnv(
+    registry => {
+      // Code block starts at `top = 20`, editable starts at `top + 16 = 36`, line 4 (5th row) is at `36 + 4 * 22 = 124px`
+      const leftProtyle = buildPaintableProtyle([
+        buildLiveCodeBlock(leftCodeID, "java", `${codeBody}\n`, 20, 160),
+        buildLiveParagraph(leftParaID, "② BaseBundle.getString：首先调用 unparcel()。", 200, 36),
+      ]);
+      const leftPainter = new DiffPainter(leftProtyle, "left");
+      leftPainter.paint(diff, leftExt.units, "all", diff.hunks[0].key);
+      const leftVisual = inspectPaintedSide(leftProtyle, registry);
+      assert.equal(leftVisual.boxes.find(b => b.top === "20px"), undefined, "Left code block has no diff box");
+      assert.equal(leftVisual.boxes.length, 1, "Only left modified paragraph has an overlay box");
+      assert.equal(leftVisual.boxes[0].top, "200px");
+      leftPainter.dispose();
+
+      const rightProtyle = buildPaintableProtyle([
+        buildLiveCodeBlock(rightCodeID, "java", `${codeBody}\n\n`, 20, 160),
+        buildLiveParagraph(rightParaID, "BaseBundle.getString：首先调用unparcel()", 200, 36),
+      ]);
+      const rightPainter = new DiffPainter(rightProtyle, "right");
+      rightPainter.paint(diff, rightExt.units, "all", diff.hunks[0].key);
+      const rightVisual = inspectPaintedSide(rightProtyle, registry);
+
+      // Right must NOT have a whole-block box at `top: 20px`!
+      assert.equal(
+        rightVisual.boxes.find(b => b.top === "20px"),
+        undefined,
+        "Right code block must NOT be marked as whole-block modified",
+      );
+      const emptyLineBox = rightVisual.boxes.find(b => b.top === "124px");
+      assert.ok(emptyLineBox, "Right code block paints a single-line box on trailing empty line (row index 4)");
+      assert.equal(emptyLineBox.height, "22px");
+      assert.ok(emptyLineBox.borderInlineStart.includes("var(--b3-theme-success)"));
+      assert.ok(emptyLineBox.backgroundColor.includes("15%"));
+      assert.match(emptyLineBox.animation, /omnikit-diff-focus-pulse/);
+      rightPainter.dispose();
+    },
+    { enableLineRects: true, lineHeight: 22 },
+  );
+
+  // 2. Standalone partial-block `left-only` inner blank line (when extra blank line is on Left and surrounding lines match)
+  const innerLeftHtml = `<div data-node-id="${leftCodeID}" data-type="NodeCodeBlock"><div class="protyle-action"><span class="protyle-action__language">java</span></div><div class="hljs"><div contenteditable="true">int a = 1;\n\nreturn a;\n</div></div></div>`;
+  const innerRightHtml = `<div data-node-id="${rightCodeID}" data-type="NodeCodeBlock"><div class="protyle-action"><span class="protyle-action__language">java</span></div><div class="hljs"><div contenteditable="true">int a = 1;\nreturn a;\n</div></div></div>`;
+  const innerLeftExt = extractBlockDomUnits(leftRoot, innerLeftHtml);
+  const innerRightExt = extractBlockDomUnits(rightRoot, innerRightHtml);
+  const innerDiff = alignUnits(innerLeftExt.units, innerRightExt.units);
+  assert.equal(innerDiff.hunks.length, 1);
+  assert.equal(innerDiff.hunks[0].kind, "left-only");
+
+  withHighlightDomEnv(
+    registry => {
+      const leftProtyle = buildPaintableProtyle([
+        buildLiveCodeBlock(leftCodeID, "java", "int a = 1;\n\nreturn a;\n", 20, 120),
+      ]);
+      const leftPainter = new DiffPainter(leftProtyle, "left");
+      leftPainter.paint(innerDiff, innerLeftExt.units);
+      const leftVisual = inspectPaintedSide(leftProtyle, registry);
+
+      // Row index 1 -> `36 + 1 * 22 = 58px`
+      assert.equal(leftVisual.boxes.length, 1);
+      assert.equal(leftVisual.boxes[0].top, "58px");
+      assert.equal(leftVisual.boxes[0].height, "22px");
+      assert.ok(leftVisual.boxes[0].borderInlineStart.includes("var(--b3-theme-error)"));
+      assert.ok(leftVisual.boxes[0].backgroundColor.includes("15%"));
+      leftPainter.dispose();
+    },
+    { enableLineRects: true, lineHeight: 22 },
+  );
+});
+
+test("pure code-language change with inner blank line still retains whole-block weak fill when line rects are enabled", () => {
+  const leftID = "20260601000002-codefmt";
+  const rightID = "20260602000002-codefmt";
+  const leftHtml = `<div data-node-id="${leftID}" data-type="NodeCodeBlock"><div class="protyle-action"><span class="protyle-action__language">ts</span></div><div class="hljs"><div contenteditable="true">const x = 1;\n\nconst y = 2;\n</div></div></div>`;
+  const rightHtml = `<div data-node-id="${rightID}" data-type="NodeCodeBlock"><div class="protyle-action"><span class="protyle-action__language">js</span></div><div class="hljs"><div contenteditable="true">const x = 1;\n\nconst y = 2;\n</div></div></div>`;
+
+  const leftExt = extractBlockDomUnits("20260601000000-rootlft", leftHtml);
+  const rightExt = extractBlockDomUnits("20260602000000-rootrgt", rightHtml);
+  const diff = alignUnits(leftExt.units, rightExt.units);
+
+  withHighlightDomEnv(
+    registry => {
+      const rightProtyle = buildPaintableProtyle([
+        buildLiveCodeBlock(rightID, "js", "const x = 1;\n\nconst y = 2;\n", 20, 120),
+      ]);
+      const rightPainter = new DiffPainter(rightProtyle, "right");
+      rightPainter.paint(diff, rightExt.units);
+      const rightVisual = inspectPaintedSide(rightProtyle, registry);
+
+      assert.equal(rightVisual.boxes.length, 1);
+      assert.equal(rightVisual.boxes[0].top, "20px");
+      assert.ok(rightVisual.boxes[0].backgroundColor.includes("12%"));
+      rightPainter.dispose();
+    },
+    { enableLineRects: true, lineHeight: 22 },
+  );
 });

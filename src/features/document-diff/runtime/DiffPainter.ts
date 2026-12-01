@@ -16,6 +16,7 @@ import {
   findDirectBlockImageElements,
   findEditableBlock,
   findTableRowElement,
+  resolveEmptyLineDomRange,
   spansToDomRanges,
   type CleanBlockTextMap,
 } from "./domTextRanges.ts";
@@ -42,12 +43,38 @@ export interface PaintableProtyle {
   title?: { element?: HTMLElement };
 }
 
-type OverlayBoxKind = "only" | "modified" | "modified-fill" | "image-diff" | "unresolved" | "title";
+type OverlayBoxKind =
+  | "only"
+  | "code-empty-line"
+  | "modified"
+  | "modified-fill"
+  | "image-diff"
+  | "unresolved"
+  | "title";
 
 interface OverlayTarget {
   element: HTMLElement;
   kind: OverlayBoxKind;
   hunkKey: string;
+  lineRange?: Range;
+  clipElement?: HTMLElement;
+  lineNumber?: number;
+}
+
+function findCodeHighlightContainer(block: HTMLElement): HTMLElement | null {
+  if (block.matches?.(".render-node")) return null;
+  const candidates = block.querySelectorAll<HTMLElement>(".hljs");
+  for (let i = 0; i < candidates.length; i++) {
+    const candidate = candidates[i]!;
+    let owner: HTMLElement | null = candidate.parentElement;
+    while (owner && owner !== block && !owner.hasAttribute("data-node-id")) {
+      owner = owner.parentElement;
+    }
+    if (owner === block) {
+      return candidate;
+    }
+  }
+  return null;
 }
 
 /**
@@ -193,7 +220,7 @@ export class DiffPainter {
     }
 
     const addOverlayTarget = (element: HTMLElement, kind: OverlayBoxKind, hunkKey: string): void => {
-      const existing = this.targets.find(t => t.element === element);
+      const existing = this.targets.find(t => !t.lineRange && t.element === element);
       if (existing) {
         if (hunkKey === this.focusedHunkKey) existing.hunkKey = hunkKey;
         if (
@@ -205,6 +232,30 @@ export class DiffPainter {
         return;
       }
       this.targets.push({ element, kind, hunkKey });
+    };
+
+    const addEmptyLineOverlayTarget = (
+      block: HTMLElement,
+      clipElement: HTMLElement,
+      lineRange: Range,
+      lineNumber: number,
+      hunkKey: string,
+    ): void => {
+      const existing = this.targets.find(
+        t => t.kind === "code-empty-line" && t.element === block && t.lineNumber === lineNumber,
+      );
+      if (existing) {
+        if (hunkKey === this.focusedHunkKey) existing.hunkKey = hunkKey;
+        return;
+      }
+      this.targets.push({
+        element: block,
+        kind: "code-empty-line",
+        hunkKey,
+        lineRange,
+        clipElement,
+        lineNumber,
+      });
     };
 
     const cleanTextCache = new Map<string, CleanBlockTextMap>();
@@ -283,6 +334,16 @@ export class DiffPainter {
             if (expectedLines) {
               const { slots, text: visibleText } = getCleanText(unit.blockID, block);
               textVerified = doesBlockTextMatchExpected(visibleText, expectedLines);
+              if (unit.kind === "NodeCodeBlock" && unit.text.length === 0 && textVerified) {
+                const hljsEl = findCodeHighlightContainer(block);
+                const emptyRange = hljsEl
+                  ? resolveEmptyLineDomRange(slots, visibleText, expectedLines, unit.line)
+                  : null;
+                if (emptyRange && hljsEl) {
+                  addEmptyLineOverlayTarget(block, hljsEl, emptyRange, unit.line, hunk.key);
+                  return;
+                }
+              }
               if (this.highlightSet && unit.text.length > 0 && textVerified) {
                 const verified = verifiedLineSpans(visibleText, expectedLines, unit.line);
                 if (verified) {
@@ -364,10 +425,22 @@ export class DiffPainter {
             if (textVerified && this.highlightSet && unit.text !== pairedUnit.text) {
               hasExactInlinePairing = true;
             }
-          } else if (!pairedUnit && textVerified && this.highlightSet && unit.text.length === 0) {
-            // Verified empty-line insertion/deletion inside a modified hunk (e.g. trailing or inner blank line
-            // in a code block): keep the `3px` modified bar without escalating the whole block to `modified-fill`.
-            verifiedUnpairedEmptyLine = true;
+          } else if (!pairedUnit && textVerified && unit.text.length === 0) {
+            if (unit.kind === "NodeCodeBlock") {
+              const hljsEl = findCodeHighlightContainer(block);
+              const emptyRange = hljsEl
+                ? resolveEmptyLineDomRange(slots, visibleText, expectedLines, unit.line)
+                : null;
+              if (emptyRange && hljsEl) {
+                addEmptyLineOverlayTarget(block, hljsEl, emptyRange, unit.line, hunk.key);
+                return;
+              }
+            }
+            if (this.highlightSet) {
+              // Fallback when empty-line layout geometry is unavailable (or inside non-code multi-line blocks):
+              // keep the `3px` modified bar without escalating the whole block to `modified-fill`.
+              verifiedUnpairedEmptyLine = true;
+            }
           }
 
           if (this.highlightSet && unit.text.length > 0 && (localSpans === undefined || localSpans.length > 0)) {
@@ -424,6 +497,59 @@ export class DiffPainter {
     for (const target of this.targets) {
       if (!target.element.isConnected) continue;
       const rect = target.element.getBoundingClientRect();
+
+      if (target.kind === "code-empty-line") {
+        const range = target.lineRange;
+        const clipEl = target.clipElement ?? target.element;
+        if (!range || !clipEl.isConnected) continue;
+        const startNode = range.startContainer as Node & { isConnected?: boolean };
+        if (startNode.isConnected === false || range.startContainer.parentElement?.isConnected === false) {
+          continue;
+        }
+        if (typeof range.getBoundingClientRect !== "function") continue;
+        const charRect = range.getBoundingClientRect();
+        if (charRect.height <= 0) continue;
+
+        const editables = clipEl.querySelectorAll<HTMLElement>('[contenteditable="true"]');
+        const editableEl = editables[0] ?? clipEl;
+        const computedLh =
+          typeof getComputedStyle === "function"
+            ? Number.parseFloat(getComputedStyle(editableEl).lineHeight)
+            : Number.NaN;
+        const lineHeight =
+          Number.isFinite(computedLh) && computedLh > 0
+            ? Math.max(charRect.height, computedLh)
+            : Math.max(charRect.height, Math.round(charRect.height * 1.375));
+        const midY = (charRect.top + charRect.bottom) / 2;
+        const clipRect = clipEl.getBoundingClientRect();
+        const clipMinTop = Math.max(minTop, clipRect.top - hostRect.top);
+        const clipMaxBottom = Math.min(maxBottom, clipRect.bottom - hostRect.top);
+        const lineTop = Math.max(clipMinTop, midY - lineHeight / 2 - hostRect.top);
+        const lineBottom = Math.min(clipMaxBottom, midY + lineHeight / 2 - hostRect.top);
+        if (lineBottom - lineTop < 1) continue;
+
+        const left = Math.max(0, rect.left - hostRect.left);
+        const width = Math.max(0, Math.min(rect.width, hostRect.width - left));
+        const box = document.createElement("div");
+        Object.assign(box.style, {
+          position: "absolute",
+          top: `${lineTop}px`,
+          left: `${left}px`,
+          width: `${width}px`,
+          height: `${lineBottom - lineTop}px`,
+          boxSizing: "border-box",
+          pointerEvents: "none",
+        });
+        box.style.borderInlineStart = `3px solid ${sideTone}`;
+        box.style.backgroundColor = sideFallback;
+        box.style.setProperty("background-color", `color-mix(in srgb, ${sideTone} 15%, transparent)`);
+        if (this.focusedHunkKey && target.hunkKey === this.focusedHunkKey) {
+          box.style.animation = "omnikit-diff-focus-pulse 1.2s ease-out";
+        }
+        this.overlayEl.append(box);
+        continue;
+      }
+
       const top = Math.max(minTop, rect.top - hostRect.top);
       const bottom = Math.min(maxBottom, rect.bottom - hostRect.top);
       if (bottom - top < 1) continue;

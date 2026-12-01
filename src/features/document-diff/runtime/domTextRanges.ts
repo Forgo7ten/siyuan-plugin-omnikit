@@ -128,6 +128,46 @@ export function spansToDomRanges(
   return ranges;
 }
 
+/**
+ * Resolves the single-character `\n` DOM Range representing an empty logical line (`expectedLines[line] === ""`)
+ * inside an editable code block when live block text matches `expectedLines` and exposes non-zero layout height.
+ */
+export function resolveEmptyLineDomRange(
+  slots: readonly CleanCharSlot[],
+  visibleText: string,
+  expectedLines: readonly string[],
+  line: number,
+): Range | null {
+  if (typeof document === "undefined" || typeof document.createRange !== "function") {
+    return null;
+  }
+  if (line < 0 || !Number.isInteger(line) || line >= expectedLines.length) {
+    return null;
+  }
+  if (expectedLines[line] !== "" || !doesBlockTextMatchExpected(visibleText, expectedLines)) {
+    return null;
+  }
+  let lineStart = 0;
+  for (let i = 0; i < line; i++) {
+    lineStart += expectedLines[i]!.length + 1;
+  }
+  if (lineStart >= slots.length) {
+    return null;
+  }
+  const slot = slots[lineStart]!;
+  if (!slot.node || slot.node.data.charCodeAt(slot.startOffset) !== 0x0a) {
+    return null;
+  }
+  const range = document.createRange();
+  range.setStart(slot.node, slot.startOffset);
+  range.setEnd(slot.node, slot.endOffset);
+  if (typeof range.getBoundingClientRect !== "function") {
+    return null;
+  }
+  const rect = range.getBoundingClientRect();
+  return rect.height > 0 ? range : null;
+}
+
 export function extractImageTokens(format: string): string[] {
   const out: string[] = [];
   const re = /img\([^)]*\)/g;
