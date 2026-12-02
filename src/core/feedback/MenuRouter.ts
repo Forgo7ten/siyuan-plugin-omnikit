@@ -3,6 +3,8 @@ import type { Logger } from "../host/Logger.ts";
 import type { MenuRegistry } from "./MenuRegistry.ts";
 import { resolveEditorRootID } from "../host/ProtyleAdapter.ts";
 
+const SIYUAN_BLOCK_ID_RE = /^\d{14}-[a-zA-Z0-9]{7}$/;
+
 function isNotebookDocTreeItem(item: any): boolean {
   if (!item || typeof item !== "object") return false;
   return item.type === "notebook"
@@ -17,6 +19,23 @@ function isNotebookDocTreeElement(el: any): boolean {
   return nodeType === "navigation-root" || nodeType === "navigation-closed" || nodeType === "notebook";
 }
 
+/**
+ * Matches SiYuan's open `boxDoc` root row (`app/src/layout/dock/docTree/row.ts`):
+ * when `!closed && config.fileTree.boxDocEnabled`, `<li data-type="navigation-root">` carries
+ * a valid `data-node-id="${notebookId}"` (whereas closed or non-boxDoc roots render `data-node-id=""`).
+ */
+export function extractActiveBoxDocRootID(detail: any): string | undefined {
+  if (!detail || detail.type !== "notebook") return undefined;
+  const hostBoxDocEnabled = (globalThis as any).window?.siyuan?.config?.fileTree?.boxDocEnabled;
+  if (hostBoxDocEnabled === false) return undefined;
+  const rawElements = detail.elements ? Array.from(detail.elements as ArrayLike<any>) : [];
+  if (rawElements.length !== 1) return undefined;
+  const rootEl = rawElements[0];
+  if (rootEl?.getAttribute?.("data-type") !== "navigation-root") return undefined;
+  const nodeID = rootEl?.getAttribute?.("data-node-id");
+  return typeof nodeID === "string" && SIYUAN_BLOCK_ID_RE.test(nodeID) ? nodeID : undefined;
+}
+
 function resolveClosestBlockID(targetElement: HTMLElement | undefined, protyle: any): string | undefined {
   return targetElement?.closest?.("[data-node-id]")?.getAttribute?.("data-node-id") ?? protyle?.block?.id;
 }
@@ -26,7 +45,11 @@ function resolveClosestBlockID(targetElement: HTMLElement | undefined, protyle: 
  * Supports single and multiple selection without filtering by business rules.
  */
 export function extractDocTreeDocumentIDs(detail: any): string[] {
-  if (!detail || detail.type === "notebook" || detail.type === "notebooks") return [];
+  if (!detail || detail.type === "notebooks") return [];
+  if (detail.type === "notebook") {
+    const boxDocID = extractActiveBoxDocRootID(detail);
+    return boxDocID ? [boxDocID] : [];
+  }
   const ids: string[] = [];
 
   if (Array.isArray(detail.items)) {
@@ -74,9 +97,11 @@ export function installMenuRouter(plugin: Plugin, menus: MenuRegistry, logger?: 
     const selectedDocumentCount = selectedDocumentIDs.length;
     const rootID = detail.type !== "items" && selectedDocumentCount === 1 ? selectedDocumentIDs[0] : undefined;
     const rawElements = detail.elements ? Array.from(detail.elements as ArrayLike<HTMLElement>) : [];
-    const targetElement = detail.type === "notebook" || detail.type === "notebooks"
+    const targetElement = detail.type === "notebooks"
       ? undefined
-      : (rawElements.find(el => !isNotebookDocTreeElement(el)) ?? (detail.elements ? undefined : detail.element));
+      : detail.type === "notebook"
+        ? (selectedDocumentCount === 1 ? rawElements[0] : undefined)
+        : (rawElements.find(el => !isNotebookDocTreeElement(el)) ?? (detail.elements ? undefined : detail.element));
 
     logger?.debug("打开文档树菜单", { detailType: detail.type, selectedDocumentIDs, selectedDocumentCount, rootID });
     menus.render("doc-tree", detail.menu, {

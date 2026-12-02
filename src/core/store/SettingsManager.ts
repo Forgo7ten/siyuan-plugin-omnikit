@@ -73,7 +73,7 @@ export class SettingsManager {
   private readonly definitions = new Map<string, FeatureRegistration<any>>();
 
   constructor(
-    plugin: Plugin,
+    readonly plugin: Plugin,
     registrations: readonly FeatureRegistration<any>[],
     fetchFn?: typeof fetch,
   ) {

@@ -11,6 +11,7 @@ import { PluginStatusBar } from "./feedback/PluginStatusBar.ts";
 import { imageCompressorRegistration } from "../features/image-compressor/registration.ts";
 import { titledLinkRegistration } from "../features/titled-link/registration.ts";
 import { documentDiffRegistration } from "../features/document-diff/registration.ts";
+import { childDocSorterRegistration } from "../features/child-doc-sorter/registration.ts";
 import { createSettingsWindow } from "../ui/settings/mountSettings.ts";
 import { registerTopBar } from "../ui/topbar/registerTopBar.ts";
 import { registerDock, type DockHandle } from "../ui/dock/registerDock.ts";
@@ -20,7 +21,7 @@ import { setFrontendResolver } from "./host/Platform.ts";
 import "../styles/index.scss";
 
 /** @design Add one registration here; no changes to core schema or SettingsRoot.svelte. */
-const registrations = [imageCompressorRegistration, titledLinkRegistration, documentDiffRegistration];
+const registrations = [imageCompressorRegistration, titledLinkRegistration, documentDiffRegistration, childDocSorterRegistration];
 
 /**
  * @design A `body--settings` instance mounts stores and Svelte `SettingsRoot` only;
@@ -146,17 +147,17 @@ export class OmniKitPlugin extends Plugin {
   async onDataChanged(): Promise<void> {
     await this.ready?.catch(() => undefined);
     if (this.unloading || !this.settingsManager) return;
-    if (!this.settingsInstance && this.manager) {
-      for (const registration of registrations) {
-        if (registration.reloadData) {
-          try {
-            await registration.reloadData(this);
-          } catch (error) {
-            this.logger.error(`Feature ${registration.id} reloadData 失败`, error);
-          }
+    for (const registration of registrations) {
+      if (registration.reloadData) {
+        try {
+          await registration.reloadData(this);
+        } catch (error) {
+          this.logger.error(`Feature ${registration.id} reloadData 失败`, error);
         }
       }
-      if (this.unloading) return;
+    }
+    if (this.unloading) return;
+    if (!this.settingsInstance && this.manager) {
       const changed = await this.settingsManager.reloadAfterExternalChange();
       if (this.unloading) return;
       if (changed.includes("core")) await this.manager.reconcileFromLoadedSettings();

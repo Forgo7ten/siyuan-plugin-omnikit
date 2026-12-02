@@ -22,6 +22,7 @@ export interface FeatureRegistration<T> {
   /** Settings UI belongs to the feature; core never checks a feature id. */
   readonly settingsView: Component<{
     store: JsonStore<T>;
+    plugin?: Plugin;
     runtimePhase: FeaturePhase | "configured";
     t: (key: string, values?: Record<string, string | number>) => string;
     registerDraft?: RegisterDraftParticipant;

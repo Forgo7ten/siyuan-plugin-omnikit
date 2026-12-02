@@ -23,29 +23,48 @@ export type MenuContext = HostMenuContext;
 
 export type MenuMatcher = (context: HostMenuContext) => boolean;
 
-export interface OmniMenuItem {
+export interface OmniMenuActionItem {
   id: string;
   label: string;
   icon?: string;
   iconHTML?: string;
   disabled?: boolean;
   checked?: boolean;
-  run: () => void | Promise<void>;
+  submenu?: never;
+  run?: () => void | Promise<void>;
 }
+
+export interface OmniMenuSubmenuItem {
+  id: string;
+  label: string;
+  icon?: string;
+  iconHTML?: string;
+  disabled?: boolean;
+  checked?: never;
+  submenu: readonly OmniMenuItem[];
+  run?: never;
+}
+
+export type OmniMenuItem = OmniMenuActionItem | OmniMenuSubmenuItem;
 
 export type MenuProvider = (context: HostMenuContext) => readonly OmniMenuItem[];
 
-export interface HostMenu {
-  addItem(item: {
-    id?: string;
-    label: string;
-    icon?: string;
-    iconHTML?: string;
-    disabled?: boolean;
-    bind?: (element: HTMLElement) => void;
-    click?: () => void;
-  }): unknown;
+export interface HostMenuItemSpec {
+  id?: string;
+  label: string;
+  icon?: string;
+  iconHTML?: string;
+  disabled?: boolean;
+  bind?: (element: HTMLElement) => void;
+  click?: () => void;
+  submenu?: HostMenuItemSpec[];
 }
+
+export interface HostMenu {
+  addItem(item: HostMenuItemSpec): unknown;
+}
+
+const OMNIKIT_MENU_PREFIX = "[OmniKit] ";
 
 interface Entry {
   owner: string;
@@ -56,6 +75,33 @@ interface Entry {
   matcher?: MenuMatcher;
 }
 
+function createCheckboxBind(checked: boolean): (element: HTMLElement) => void {
+  return (element: HTMLElement) => {
+    element.classList?.add("omnikit-checkbox-menu-item");
+    element.setAttribute?.("role", "menuitemcheckbox");
+    element.setAttribute?.("aria-checked", String(checked));
+    if (
+      typeof document !== "undefined" &&
+      typeof document.createElement === "function" &&
+      typeof element.appendChild === "function"
+    ) {
+      const existing = typeof element.querySelector === "function"
+        ? element.querySelector(".omnikit-menu-checkbox")
+        : null;
+      if (!existing) {
+        const checkbox = document.createElement("span");
+        checkbox.className = "omnikit-menu-checkbox";
+        checkbox.setAttribute("aria-hidden", "true");
+        element.appendChild(checkbox);
+      }
+    }
+  };
+}
+
+function isSubmenuItem(item: OmniMenuItem): item is OmniMenuSubmenuItem {
+  return Array.isArray((item as OmniMenuSubmenuItem).submenu);
+}
+
 /**
  * @design This class only owns business menu contributions. It never creates the OmniKit
  * top-bar icon and never listens to host events; `MenuRouter` is the host adapter.
@@ -64,7 +110,7 @@ interface Entry {
  * @invariant Contribution identity is `location/owner/id`: one feature may legitimately
  * expose the same action id in several host menus.
  * @safety Entries leave the registry when their scope expires, and an already-open host
- * menu re-checks authorization on click.
+ * menu re-checks authorization on click (both top-level and nested submenu items).
  */
 export class MenuRegistry {
   private readonly entries: Entry[] = [];
@@ -98,6 +144,71 @@ export class MenuRegistry {
       const index = this.entries.indexOf(entry);
       if (index >= 0) this.entries.splice(index, 1);
     });
+  }
+
+  private buildHostMenuItem(
+    entry: Entry,
+    location: MenuLocation,
+    item: OmniMenuItem,
+    isTopLevel: boolean,
+    idPrefix: string,
+  ): HostMenuItemSpec | undefined {
+    const disabled = item.disabled === true;
+    const cleanLabel = item.label.startsWith(OMNIKIT_MENU_PREFIX)
+      ? item.label.slice(OMNIKIT_MENU_PREFIX.length)
+      : item.label;
+    const shouldPrefix = isTopLevel && location !== "topbar";
+    const label = shouldPrefix ? `${OMNIKIT_MENU_PREFIX}${cleanLabel}` : cleanLabel;
+    const fullId = `${idPrefix}-${item.id}`;
+
+    if (isSubmenuItem(item)) {
+      const childItems: HostMenuItemSpec[] = [];
+      for (const child of item.submenu) {
+        const built = this.buildHostMenuItem(entry, location, child, false, fullId);
+        if (built) childItems.push(built);
+      }
+      if (childItems.length === 0) return undefined;
+      return {
+        id: fullId,
+        label,
+        icon: item.icon,
+        iconHTML: item.iconHTML,
+        disabled,
+        submenu: childItems,
+      };
+    }
+
+    const bind = item.checked === undefined ? undefined : createCheckboxBind(item.checked);
+    return {
+      id: fullId,
+      label,
+      icon: item.icon,
+      iconHTML: item.iconHTML,
+      disabled,
+      ...(bind ? { bind } : {}),
+      click: () => {
+        this.logger?.debug("点击菜单项", {
+          owner: entry.owner,
+          location,
+          itemId: item.id,
+          label: cleanLabel,
+          active: entry.scope.active,
+          running: this.isFeatureRunning(entry.owner),
+          disabled,
+        });
+        // @invariant An already-open menu may outlive the contribution.
+        if (!entry.scope.active || !this.isFeatureRunning(entry.owner)) {
+          this.notifyInactive?.();
+          return;
+        }
+        if (disabled || !item.run) return;
+        try {
+          Promise.resolve(item.run()).catch(error => this.reportError(error));
+        } catch (error) {
+          this.reportError(error);
+        }
+      },
+    };
   }
 
   /** Every host menu expansion reads live state; no menu DOM is cached. */
@@ -138,60 +249,11 @@ export class MenuRegistry {
       try { items = entry.provider(normalizedContext); }
       catch (error) { this.reportError(error); continue; }
 
-      const isTopbar = location === "topbar";
       for (const item of items) {
+        const spec = this.buildHostMenuItem(entry, location, item, true, `omnikit-${entry.owner}`);
+        if (!spec) continue;
         rendered++;
-        const disabled = item.disabled === true;
-        const cleanLabel = item.label.startsWith("[OmniKit] ") ? item.label.slice("[OmniKit] ".length) : item.label;
-        const label = isTopbar ? cleanLabel : (item.label.startsWith("[OmniKit] ") ? item.label : `[OmniKit] ${item.label}`);
-        const checked = item.checked;
-        const bind = checked === undefined
-          ? undefined
-          : (element: HTMLElement) => {
-              element.classList?.add("omnikit-checkbox-menu-item");
-              element.setAttribute?.("role", "menuitemcheckbox");
-              element.setAttribute?.("aria-checked", String(checked));
-              if (typeof document !== "undefined" && typeof document.createElement === "function"
-                && typeof element.appendChild === "function") {
-                const existing = typeof element.querySelector === "function"
-                  ? element.querySelector(".omnikit-menu-checkbox")
-                  : null;
-                if (!existing) {
-                  const checkbox = document.createElement("span");
-                  checkbox.className = "omnikit-menu-checkbox";
-                  checkbox.setAttribute("aria-hidden", "true");
-                  element.appendChild(checkbox);
-                }
-              }
-            };
-        host.addItem({
-          id: `omnikit-${entry.owner}-${item.id}`,
-          label,
-          icon: item.icon,
-          iconHTML: item.iconHTML,
-          disabled,
-          ...(bind ? { bind } : {}),
-          click: () => {
-            this.logger?.debug("点击菜单项", {
-              owner: entry.owner,
-              location,
-              itemId: item.id,
-              label: cleanLabel,
-              active: entry.scope.active,
-              running: this.isFeatureRunning(entry.owner),
-              disabled,
-            });
-            // @invariant An already-open menu may outlive the contribution.
-            if (!entry.scope.active || !this.isFeatureRunning(entry.owner)) {
-              this.notifyInactive?.();
-              return;
-            }
-            if (disabled) return;
-            try {
-              Promise.resolve(item.run()).catch(error => this.reportError(error));
-            } catch (error) { this.reportError(error); }
-          },
-        });
+        host.addItem(spec);
       }
     }
     this.logger?.debug("菜单绘制完成", {

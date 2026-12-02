@@ -28,7 +28,7 @@
 
 # Overview
 
-**OmniKit** is a modular toolkit plugin for [SiYuan Note](https://b3log.org/siyuan/) providing automatic hyperlink titles, image compression, remote image localization, and side-by-side document diff comparison. Each module operates independently and can be toggled on or off in the settings panel.
+**OmniKit** is a modular toolkit plugin for [SiYuan Note](https://b3log.org/siyuan/) providing automatic hyperlink titles, image compression, remote image localization, side-by-side document diff comparison, and child document sorting & organization. Each module operates independently and can be toggled on or off in the settings panel.
 
 ---
 
@@ -72,6 +72,14 @@ Compares content and semantic differences between any two distinct documents sid
 - **Block-ID-Neutral Full-Block Highlighting**: Aligns blocks across text, headings/lists/tasks/mindmaps/tabs/superblocks/callouts, images, code and diagram blocks (Mermaid / ECharts, etc.), tables, math, audio/video/IFrame/widgets, HTML blocks, query embeds, AttributeView databases, and normalized internal block references rather than block IDs. Uses `CSS.highlights` and external read-only overlays with SiYuan's native diff theme variables without mutating document DOM or undo history.
 - **Live Editing & Assisted Navigation**: Provides a draggable floating toolbar with document identity labels, credibility status, category filter chips (All / Left-only / Right-only / Modified / Needs review), previous/next navigation across virtualized sections, content-anchored synchronized scrolling, in-place left/right pane swapping, and debounced recomputation (~400 ms) after edits.
 
+## 4. Child Document Sorter & Organizer
+
+Moves referenced or database-bound documents into child document paths and sorts child documents according to document flow and AttributeView primary keys.
+
+- **Unified Document Flow & Database Primary Keys**: Scans block references (`block-ref`) and AttributeView database blocks (`NodeAttributeView`) in top-to-bottom document order, expanding non-detached document primary keys across Table, List, Calendar, Gallery, Kanban, and visible grouped views.
+- **Move & Direct Child Sorting**: Supports moving external referenced/bound documents into direct child paths (including bottom-up flattening of nested external documents and notebook-document `boxDoc` compatibility) or sorting existing direct child documents without moving external files, with ancestor cycle prevention and document-level custom sort mode (`setDocSortMode = 6`) reconciliation.
+- **Block-Bound Auto Move & Sort**: Toggle `Auto move & sort` on an entire document, an individual database block, or a container/reference block; edits, row reordering, view/group/sort updates, or newly added primary-key documents automatically move and re-sort child documents in the background.
+
 ---
 
 # Usage & Settings
@@ -82,7 +90,8 @@ Compares content and semantic differences between any two distinct documents sid
    - **General**: console debug logging and shared network `User-Agent`;
    - **Image Compressor**: global automatic compression toggle, document allowlist, smart compression toggle (adaptive search based on MS-SSIM and local detail patches; shows a performance notice when enabled on mobile and disables automatically on hosts without WebP encoding support), target similarity, default compression quality (used when smart compression is off), and manual maximum edge limit;
    - **Titled Link**: fetch link titles on paste, sync hover title attribute (`data-title`), and fallback to hostname on fetch failure (title truncation is fixed at 80 graphemes);
-   - **Document Diff**: enable synchronized scrolling by default for new comparison sessions (desktop layouts only).
+   - **Document Diff**: enable synchronized scrolling by default for new comparison sessions (desktop layouts only);
+   - **Child Document Sorter**: placement of unreferenced child documents (bottom or top), same-notebook-only move restriction, automatic switching to custom sort mode (`sortMode = 6`), and management of active auto-sort bindings.
 
 ---
 

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Plugin } from "siyuan";
   import type { FeaturePhase } from "../../core/framework/BaseFeature.ts";
   import type { FeatureRegistration } from "../../core/framework/FeatureRegistration.ts";
   import type { JsonStore } from "../../core/store/JsonStore.ts";
@@ -10,6 +11,7 @@
     sectionRef: (el: HTMLElement | undefined) => void;
     entry: FeatureRegistration<any>;
     store: JsonStore<any>;
+    plugin?: Plugin;
     committedEnabled: boolean;
     draftEnabled: boolean;
     needsFeatureRecovery: boolean;
@@ -27,6 +29,7 @@
     sectionRef,
     entry,
     store,
+    plugin,
     committedEnabled,
     draftEnabled,
     needsFeatureRecovery,
@@ -135,7 +138,7 @@
     {/if}
 
     <div class="view-wrapper" class:view-dimmed={!draftEnabled || !isSupported}>
-      <View {store} runtimePhase={derivedPhase} {t} {registerDraft} {globalSaving} />
+      <View {store} {plugin} runtimePhase={derivedPhase} {t} {registerDraft} {globalSaving} />
     </div>
   </div>
 </section>

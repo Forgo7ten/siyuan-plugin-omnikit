@@ -387,3 +387,113 @@ test("whitelist menu checkbox style avoids extra leading flex gap and enforces l
   assert.match(ruleBlock, /justify-content:\s*flex-start/);
   assert.match(ruleBlock, /margin-inline-start:\s*8px/);
 });
+
+test("MenuRegistry renders nested submenu with top-level-only prefix, checkbox bind, and stale-click guard", () => {
+  const prevDocument = globalThis.document;
+  globalThis.document = {
+    createElement: tag => ({
+      tagName: tag.toUpperCase(),
+      className: "",
+      attrs: new Map(),
+      setAttribute(name, value) { this.attrs.set(name, value); },
+    }),
+  };
+
+  try {
+    const scope = new FeatureScope();
+    let running = true;
+    let clickedAction = "";
+    let inactiveNotices = 0;
+    const menu = new MenuRegistry(
+      () => running,
+      error => { throw error; },
+      undefined,
+      () => inactiveNotices++,
+    );
+
+    menu.contribute(scope, "child-doc-sorter", "doc-title", "doc-actions", () => [
+      {
+        id: "group",
+        label: "子文档排序与归集",
+        icon: "iconSort",
+        submenu: [
+          {
+            id: "move-sort",
+            label: "[OmniKit] 移动引用文档为子文档并排序",
+            run: () => { clickedAction = "move-sort"; },
+          },
+          {
+            id: "auto-toggle",
+            label: "自动移动并排序子文档",
+            checked: true,
+            run: () => { clickedAction = "auto-toggle"; },
+          },
+        ],
+      },
+      {
+        id: "empty-submenu",
+        label: "空子菜单",
+        submenu: [],
+      },
+    ]);
+
+    const items = [];
+    const count = menu.render("doc-title", { addItem: item => items.push(item) }, { location: "doc-title", rootID: "20260101000000-abcdefg" });
+    // Empty submenu is omitted
+    assert.equal(count, 1);
+    assert.equal(items.length, 1);
+    // Top-level gets [OmniKit] prefix, child items strip/omit prefix
+    assert.equal(items[0].label, "[OmniKit] 子文档排序与归集");
+    assert.equal(items[0].submenu.length, 2);
+    assert.equal(items[0].submenu[0].label, "移动引用文档为子文档并排序");
+    assert.equal(items[0].submenu[1].label, "自动移动并排序子文档");
+
+    // Child checkbox item has bind
+    const fakeEl = makeFakeElement();
+    items[0].submenu[1].bind(fakeEl);
+    assert.equal(fakeEl.attrs.get("aria-checked"), "true");
+
+    // Clicking submenu leaf runs callback when active
+    items[0].submenu[0].click();
+    assert.equal(clickedAction, "move-sort");
+
+    // Stale click after feature disabled triggers inactive notice instead of running
+    running = false;
+    clickedAction = "";
+    items[0].submenu[1].click();
+    assert.equal(clickedAction, "");
+    assert.equal(inactiveNotices, 1);
+
+    // Topbar location omits [OmniKit] prefix at both top-level and nested submenu levels
+    running = true;
+    menu.contribute(scope, "child-doc-sorter", "topbar", "topbar-actions", () => [
+      {
+        id: "top-group",
+        label: "[OmniKit] 子文档排序与归集",
+        submenu: [
+          {
+            id: "nested-group",
+            label: "[OmniKit] 更多排序",
+            submenu: [
+              {
+                id: "deep-leaf",
+                label: "[OmniKit] 排序子文档",
+                run: () => { clickedAction = "deep-leaf"; },
+              },
+            ],
+          },
+        ],
+      },
+    ]);
+    const topbarItems = [];
+    menu.render("topbar", { addItem: item => topbarItems.push(item) }, { location: "topbar", rootID: "20260101000000-abcdefg" });
+    assert.equal(topbarItems.length, 1);
+    assert.equal(topbarItems[0].label, "子文档排序与归集");
+    assert.equal(topbarItems[0].submenu[0].label, "更多排序");
+    assert.equal(topbarItems[0].submenu[0].submenu[0].label, "排序子文档");
+    topbarItems[0].submenu[0].submenu[0].click();
+    assert.equal(clickedAction, "deep-leaf");
+  } finally {
+    globalThis.document = prevDocument;
+  }
+});

@@ -383,6 +383,7 @@
           sectionRef={el => setSectionRef(entry.id, el)}
           {entry}
           store={settings.store(entry.id)}
+          plugin={settings.plugin}
           committedEnabled={coreBaseline.featureStates[entry.id]?.enabled ?? entry.defaultEnabled}
           draftEnabled={coreDraft.featureStates[entry.id]?.enabled ?? entry.defaultEnabled}
           needsFeatureRecovery={featureRecovery[entry.id] ?? settings.store(entry.id).needsRecovery}
