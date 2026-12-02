@@ -2,7 +2,7 @@
   "name": "siyuan-plugin-omnikit",
   "author": "Forgo7ten",
   "url": "https://github.com/Forgo7ten/siyuan-plugin-omnikit",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "minAppVersion": "3.8.4",
   "settingsWindow": true,
   "frontends": [
@@ -18,8 +18,8 @@
     "zh-CN": "OmniKit"
   },
   "description": {
-    "default": "A modular personal toolkit for SiYuan, supporting automatic hyperlink titles, image compression, remote image localization, and side-by-side document diff",
-    "zh-CN": "思源笔记个人工具箱插件，支持自动标题链接、图片压缩、外链图片转存与差异文档比较等功能"
+    "default": "A modular personal toolkit for SiYuan, supporting automatic hyperlink titles, image compression, remote image localization, side-by-side document diff, and child document sorting & organization",
+    "zh-CN": "思源笔记个人工具箱插件，支持自动标题链接、图片压缩、外链图片转存、差异文档比较及子文档排序与归集等功能"
   },
   "readme": {
     "default": "README.md",
@@ -48,6 +48,13 @@
     "差异对比",
     "冲突对比",
     "diff",
-    "document diff"
+    "document diff",
+    "子文档",
+    "排序",
+    "文档排序",
+    "文档",
+    "整理",
+    "文档整理",
+    "sort"
   ]
 }
