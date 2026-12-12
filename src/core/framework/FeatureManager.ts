@@ -1,7 +1,7 @@
 import type { BaseFeature, FeaturePhase } from "./BaseFeature.ts";
 import type { FeatureContext } from "./FeatureContext.ts";
 import { FeatureCatalog } from "./FeatureCatalog.ts";
-import { isFrontendSupported } from "../host/Platform.ts";
+import { isFeatureEnvironmentSupported } from "../host/Platform.ts";
 import { describeError } from "../host/describeError.ts";
 
 export interface FeatureStatus {
@@ -35,7 +35,7 @@ export class FeatureManager {
   async initialize(): Promise<void> {
     for (const feature of this.catalog.all()) {
       if (this.frozen) return;
-      if (!isFrontendSupported(feature.meta.frontends)) {
+      if (!isFeatureEnvironmentSupported(feature.meta)) {
         this.context.logger.debug(`跳过不支持当前平台的功能：${feature.meta.id}`);
         continue;
       }
@@ -70,7 +70,7 @@ export class FeatureManager {
     const feature = this.catalog.get(id);
     if (!feature) return Promise.resolve(false);
 
-    if (!isFrontendSupported(feature.meta.frontends)) {
+    if (!isFeatureEnvironmentSupported(feature.meta)) {
       this.context.logger.warn(`功能 ${id} 在当前平台不支持，已安全忽略切换请求`);
       return Promise.resolve(false);
     }
@@ -143,7 +143,7 @@ export class FeatureManager {
   async reconcileFromLoadedSettings(): Promise<void> {
     for (const feature of this.catalog.all()) {
       if (this.frozen) return;
-      if (!isFrontendSupported(feature.meta.frontends)) {
+      if (!isFeatureEnvironmentSupported(feature.meta)) {
         this.context.logger.debug(`跳过不支持当前平台的功能：${feature.meta.id}`);
         continue;
       }

@@ -1,6 +1,6 @@
 import type { FeatureContext, FeatureMetadata } from "./FeatureContext.ts";
 import { FeatureScope } from "./FeatureScope.ts";
-import { isFrontendSupported } from "../host/Platform.ts";
+import { isFeatureEnvironmentSupported } from "../host/Platform.ts";
 
 export type FeaturePhase = "disabled" | "enabling" | "enabled" | "disabling" | "error" | "unsupported";
 
@@ -19,7 +19,7 @@ export abstract class BaseFeature {
 
   protected constructor(readonly meta: FeatureMetadata) {}
   get status(): FeaturePhase {
-    if (!isFrontendSupported(this.meta.frontends)) {
+    if (!isFeatureEnvironmentSupported(this.meta)) {
       return "unsupported";
     }
     return this.phase;
@@ -32,8 +32,8 @@ export abstract class BaseFeature {
   protected onSettingsChanged(): void | Promise<void> {}
 
   async activate(context: FeatureContext): Promise<void> {
-    if (!isFrontendSupported(this.meta.frontends)) {
-      throw new Error(`Cannot activate feature ${this.meta.id}: unsupported frontend`);
+    if (!isFeatureEnvironmentSupported(this.meta)) {
+      throw new Error(`Cannot activate feature ${this.meta.id}: unsupported frontend or publish environment`);
     }
     if (this.enabled) return;
     if (this.phase !== "disabled" && this.phase !== "error") {

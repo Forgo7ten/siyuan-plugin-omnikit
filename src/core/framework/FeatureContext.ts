@@ -13,6 +13,7 @@ export interface FeatureMetadata {
   category: "media" | "document" | "text" | "workspace" | "other";
   icon: string; defaultEnabled: boolean; minimumAppVersion?: string;
   readonly frontends?: readonly SiyuanFrontend[];
+  readonly allowInPublish?: boolean;
 }
 /**
  * @design The context exposes core capabilities only. It never carries resolved settings

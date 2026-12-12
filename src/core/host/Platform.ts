@@ -9,8 +9,10 @@ export type SiyuanFrontend =
   | "all";
 
 type FrontendResolver = () => string | undefined;
+type PublishResolver = () => boolean | undefined;
 
 let frontendResolver: FrontendResolver | undefined;
+let publishResolver: PublishResolver | undefined;
 
 /**
  * @design SiYuan's `getFrontend()` is injected by the plugin entry at load time.
@@ -19,6 +21,37 @@ let frontendResolver: FrontendResolver | undefined;
  */
 export function setFrontendResolver(resolver?: FrontendResolver): void {
   frontendResolver = resolver;
+}
+
+export function setPublishResolver(resolver?: PublishResolver): void {
+  publishResolver = resolver;
+}
+
+export function isPublishService(publishOverride?: boolean): boolean {
+  if (typeof publishOverride === "boolean") {
+    return publishOverride;
+  }
+  const resolved = safeResolvePublish();
+  if (typeof resolved === "boolean") {
+    return resolved;
+  }
+  return (globalThis as { window?: { siyuan?: { isPublish?: unknown } } }).window?.siyuan?.isPublish === true;
+}
+
+export function isFeatureEnvironmentSupported(
+  meta: {
+    readonly frontends?: readonly SiyuanFrontend[] | null;
+    readonly allowInPublish?: boolean;
+  },
+  options?: {
+    currentFrontend?: string;
+    isPublish?: boolean;
+  },
+): boolean {
+  return (
+    isFrontendSupported(meta.frontends, options?.currentFrontend) &&
+    (!(options?.isPublish ?? isPublishService()) || meta.allowInPublish === true)
+  );
 }
 
 function inferMobileFromHost(): boolean {
@@ -76,6 +109,14 @@ export function isMobileFrontend(frontend?: string): boolean {
 function safeResolve(): string | undefined {
   try {
     return frontendResolver?.();
+  } catch {
+    return undefined;
+  }
+}
+
+function safeResolvePublish(): boolean | undefined {
+  try {
+    return publishResolver?.();
   } catch {
     return undefined;
   }

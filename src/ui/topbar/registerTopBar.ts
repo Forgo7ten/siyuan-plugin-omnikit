@@ -5,7 +5,7 @@ import { isMobileFrontend } from "../../core/host/Platform.ts";
 export interface TopBarOptions {
   title: string;
   menus: MenuRegistry;
-  openSettings: () => void;
+  openSettings?: () => void;
 }
 
 function resolveActiveDocumentProtyle(): any {
@@ -45,6 +45,7 @@ function resolveActiveDocumentProtyle(): any {
  */
 export function registerTopBar(plugin: Plugin, options: TopBarOptions): void {
   const addSettingsItem = (menu: HostMenu): void => {
+    if (!options.openSettings) return;
     menu.addItem({
       id: "omnikit-open-settings",
       icon: "iconSettings",
@@ -65,10 +66,15 @@ export function registerTopBar(plugin: Plugin, options: TopBarOptions): void {
 
   const open = (rect?: DOMRect): void => {
     const menu = new Menu("omnikit-core-menu");
-    addSettingsItem(menu);
-    const sep = menu.addSeparator({ id: "separator_settings" });
-    if (renderTopBarItems(menu) === 0) {
-      sep?.remove();
+    if (options.openSettings) {
+      addSettingsItem(menu);
+      const sep = menu.addSeparator({ id: "separator_settings" });
+      if (renderTopBarItems(menu) === 0) {
+        sep?.remove();
+      }
+    } else if (renderTopBarItems(menu) === 0) {
+      menu.close();
+      return;
     }
     if (isMobileFrontend()) {
       menu.fullscreen();
@@ -95,8 +101,10 @@ export function registerTopBar(plugin: Plugin, options: TopBarOptions): void {
       open(rect?.width ? rect : undefined);
     },
     contextMenu: menu => {
-      addSettingsItem(menu);
-      menu.addSeparator(undefined, "separator_settings");
+      if (options.openSettings) {
+        addSettingsItem(menu);
+        menu.addSeparator(undefined, "separator_settings");
+      }
       renderTopBarItems(menu);
     },
   });

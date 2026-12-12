@@ -1,7 +1,8 @@
 import { Plugin, getFrontend, showMessage } from "siyuan";
 import { FeatureCatalog } from "./framework/FeatureCatalog.ts";
 import { FeatureManager } from "./framework/FeatureManager.ts";
-import type { FeatureContext } from "./framework/FeatureContext.ts";
+import type { FeatureContext, FeatureMetadata } from "./framework/FeatureContext.ts";
+import type { FeatureRegistration } from "./framework/FeatureRegistration.ts";
 import { SettingsManager } from "./store/SettingsManager.ts";
 import { MenuRegistry } from "./feedback/MenuRegistry.ts";
 import { installMenuRouter } from "./feedback/MenuRouter.ts";
@@ -18,7 +19,7 @@ import { registerTopBar } from "../ui/topbar/registerTopBar.ts";
 import { registerDock, type DockHandle } from "../ui/dock/registerDock.ts";
 import { OMNIKIT_ICONS } from "../ui/icons.ts";
 import { translate } from "../i18n/translate.ts";
-import { setFrontendResolver } from "./host/Platform.ts";
+import { isFeatureEnvironmentSupported, isPublishService, setFrontendResolver } from "./host/Platform.ts";
 import "../styles/index.scss";
 
 /** @design Add one registration here; no changes to core schema or SettingsRoot.svelte. */
@@ -29,6 +30,12 @@ const registrations = [
   childDocSorterRegistration,
   quickToolsRegistration,
 ];
+
+export const FEATURE_REGISTRATIONS: readonly FeatureRegistration<any>[] = registrations;
+
+function canRunInCurrentPublishSession(registration: FeatureRegistration<any>): boolean {
+  return registration.defaultEnabled && isFeatureEnvironmentSupported(registration);
+}
 
 /**
  * @design A `body--settings` instance mounts stores and Svelte `SettingsRoot` only;
@@ -64,14 +71,19 @@ export class OmniKitPlugin extends Plugin {
 
   /** The host can call this before async initialization has created the settings window. */
   override openSetting(): void {
+    if (this.unloading || isPublishService()) return;
     void this.ready?.then(() => {
-      if (this.unloading) return;
+      if (this.unloading || isPublishService()) return;
       this.settingsWindow?.open();
     }).catch(error => this.logger.error("打开设置失败", error));
   }
 
   private async initialize(): Promise<void> {
     setFrontendResolver(() => getFrontend());
+    const publishMode = isPublishService();
+    if (publishMode && (this.settingsInstance || !registrations.some(canRunInCurrentPublishSession))) {
+      return;
+    }
     this.addIcons(OMNIKIT_ICONS);
     const settings = new SettingsManager(this, registrations);
     await settings.load();
@@ -91,7 +103,17 @@ export class OmniKitPlugin extends Plugin {
     }
 
     for (const registration of registrations) {
-      this.catalog.register(registration.create(this, settings));
+      const feature = registration.create(this, settings);
+      if (
+        registration.allowInPublish !== undefined &&
+        feature.meta.allowInPublish !== registration.allowInPublish
+      ) {
+        (feature as { meta: FeatureMetadata }).meta = {
+          ...feature.meta,
+          allowInPublish: registration.allowInPublish,
+        };
+      }
+      this.catalog.register(feature);
     }
     const feedback = new UiFeedback(undefined, (msg, timeout, type) => showMessage(msg, timeout, type));
     const menus = new MenuRegistry(
@@ -101,7 +123,7 @@ export class OmniKitPlugin extends Plugin {
       () => feedback.notify(this.t("menu.featureInactive"), "info", { timeout: 3000 }),
     );
     this.menuRegistry = menus;
-    this.statusBar = new PluginStatusBar();
+    this.statusBar = publishMode ? undefined : new PluginStatusBar();
     const featureContext: FeatureContext = {
       plugin: this,
       settings,
@@ -113,34 +135,53 @@ export class OmniKitPlugin extends Plugin {
     const manager = new FeatureManager(this.catalog, featureContext);
     this.manager = manager;
     this.disposeStatusSubscription = manager.subscribeStatus(() => this.dock?.refresh());
-    this.settingsWindow = createSettingsWindow({
-      registrations,
-      settings,
-      manager,
-      t: (key, values) => this.t(key, values),
-    });
+    if (!publishMode) {
+      this.settingsWindow = createSettingsWindow({
+        registrations,
+        settings,
+        manager,
+        t: (key, values) => this.t(key, values),
+      });
+    }
     this.disposeMenuRouter = installMenuRouter(this, menus, this.logger);
-    this.dock = registerDock(this, {
-      type: "omnikit-dock",
-      icon: "iconOmnikitMenu",
-      title: "OmniKit",
-      context: featureContext,
-      views: () => registrations.flatMap(registration =>
-        registration.dockView && manager.isRunning(registration.id)
-          ? [{ id: registration.id, title: this.t(registration.titleKey), component: registration.dockView, frontends: registration.frontends }]
-          : []),
-      t: (key, values) => this.t(key, values),
-      openSettings: () => this.openSetting(),
-    });
+    if (!publishMode || registrations.some(r => canRunInCurrentPublishSession(r) && Boolean(r.dockView))) {
+      this.dock = registerDock(this, {
+        type: "omnikit-dock",
+        icon: "iconOmnikitMenu",
+        title: "OmniKit",
+        context: featureContext,
+        views: () => registrations.flatMap(registration =>
+          registration.dockView && manager.isRunning(registration.id)
+            ? [{
+                id: registration.id,
+                title: this.t(registration.titleKey),
+                component: registration.dockView,
+                frontends: registration.frontends,
+                allowInPublish: registration.allowInPublish,
+              }]
+            : []),
+        t: (key, values) => this.t(key, values),
+        openSettings: publishMode ? undefined : () => this.openSetting(),
+      });
+    }
     await manager.initialize();
     if (this.unloading) return;
-    this.dock.refresh();
+    this.dock?.refresh();
   }
 
   onLayoutReady(): void {
     // @safety onLayoutReady may fire before async onload finishes.
     void this.ready?.then(() => {
       if (this.unloading || this.settingsInstance || !this.menuRegistry) return;
+      if (isPublishService()) {
+        if (!registrations.some(canRunInCurrentPublishSession)) return;
+        registerTopBar(this, {
+          title: this.t("settings"),
+          menus: this.menuRegistry,
+          openSettings: undefined,
+        });
+        return;
+      }
       this.statusBar?.mount(this);
       // Core UI remains available even if every Feature is disabled.
       registerTopBar(this, {
@@ -153,7 +194,7 @@ export class OmniKitPlugin extends Plugin {
 
   async onDataChanged(): Promise<void> {
     await this.ready?.catch(() => undefined);
-    if (this.unloading || !this.settingsManager) return;
+    if (this.unloading || isPublishService() || !this.settingsManager) return;
     for (const registration of registrations) {
       if (registration.reloadData) {
         try {

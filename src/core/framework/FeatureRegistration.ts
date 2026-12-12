@@ -1,7 +1,7 @@
 import type { Component } from "svelte";
 import type { Plugin } from "siyuan";
 import type { BaseFeature, FeaturePhase } from "./BaseFeature.ts";
-import type { FeatureContext } from "./FeatureContext.ts";
+import type { FeatureContext, FeatureMetadata } from "./FeatureContext.ts";
 import type { JsonStore, StoreCodec } from "../store/JsonStore.ts";
 import type { SettingsManager } from "../store/SettingsManager.ts";
 import type { SiyuanFrontend } from "../host/Platform.ts";
@@ -31,6 +31,8 @@ export interface FeatureRegistration<T> {
   /** Optional feature-owned content for the shared OmniKit dock container. */
   readonly dockView?: Component<{ context: FeatureContext; t: (key: string, values?: Record<string, string | number>) => string }>;
   readonly frontends?: readonly SiyuanFrontend[];
+  /** Opt-in flag allowing this feature to activate in SiYuan Publish Service (`window.siyuan.isPublish === true`). Defaults to false. */
+  readonly allowInPublish?: boolean;
   /** Optional feature reload callback dispatched when host data changes or external sync occurs. */
   readonly reloadData?: (plugin: Plugin) => Promise<void>;
 }
@@ -68,5 +70,17 @@ export function validateFeatureFiles(ids: readonly string[]): void {
 
 export function defineFeature<T>(registration: FeatureRegistration<T>): FeatureRegistration<T> {
   if (registration.file !== featureConfigFile(registration.id)) throw new Error(`Feature file must be derived from its id: ${registration.id}`);
-  return registration;
+  return {
+    ...registration,
+    create(plugin, settings) {
+      const feature = registration.create(plugin, settings);
+      if (registration.allowInPublish !== undefined && feature.meta.allowInPublish !== registration.allowInPublish) {
+        (feature as { meta: FeatureMetadata }).meta = {
+          ...feature.meta,
+          allowInPublish: registration.allowInPublish,
+        };
+      }
+      return feature;
+    },
+  };
 }

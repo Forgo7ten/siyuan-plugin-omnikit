@@ -2,7 +2,7 @@ import type { Component } from "svelte";
 import { mount, unmount } from "svelte";
 import type { Plugin } from "siyuan";
 import type { FeatureContext } from "../../core/framework/FeatureContext.ts";
-import { isFrontendSupported, isMobileFrontend, type SiyuanFrontend } from "../../core/host/Platform.ts";
+import { isFeatureEnvironmentSupported, isMobileFrontend, type SiyuanFrontend } from "../../core/host/Platform.ts";
 import { button, el } from "../common/dom.ts";
 
 export interface FeatureDockView {
@@ -10,6 +10,7 @@ export interface FeatureDockView {
   title: string;
   component: Component<{ context: FeatureContext; t: (key: string, values?: Record<string, string | number>) => string }>;
   frontends?: readonly SiyuanFrontend[];
+  allowInPublish?: boolean;
 }
 
 export interface RegisterDockOptions {
@@ -19,7 +20,7 @@ export interface RegisterDockOptions {
   context: FeatureContext;
   views: () => FeatureDockView[];
   t: (key: string, values?: Record<string, string | number>) => string;
-  openSettings: () => void;
+  openSettings?: () => void;
 }
 
 export interface DockHandle {
@@ -27,11 +28,11 @@ export interface DockHandle {
   dispose: () => void;
 }
 
-export function filterSupportedDockViews<T extends { frontends?: readonly SiyuanFrontend[] }>(
+export function filterSupportedDockViews<T extends { frontends?: readonly SiyuanFrontend[]; allowInPublish?: boolean }>(
   views: readonly T[],
   currentFrontend?: string,
 ): T[] {
-  return views.filter(view => isFrontendSupported(view.frontends, currentFrontend));
+  return views.filter(view => isFeatureEnvironmentSupported(view, { currentFrontend }));
 }
 
 /** Stable selection across enable/disable while keeping one-view and empty states explicit. */
@@ -65,8 +66,11 @@ export function registerDock(plugin: Plugin, options: RegisterDockOptions): Dock
     tabsHost.setAttribute("role", "tablist");
     viewHost = el("div", "omnikit-dock-view");
     emptyHint = el("p", "omnikit-dock-empty", options.t("dock.empty"));
-    settingsBtn = button(options.t("dock.openSettings"), options.openSettings);
-    element.append(heading, tabsHost, viewHost, emptyHint, settingsBtn);
+    element.append(heading, tabsHost, viewHost, emptyHint);
+    if (options.openSettings) {
+      settingsBtn = button(options.t("dock.openSettings"), options.openSettings);
+      element.append(settingsBtn);
+    }
   };
 
   const cleanup = (): void => {
@@ -89,10 +93,12 @@ export function registerDock(plugin: Plugin, options: RegisterDockOptions): Dock
   const render = (): void => {
     if (!element) return;
     ensureShell();
-    if (!heading || !tabsHost || !viewHost || !emptyHint || !settingsBtn) return;
+    if (!heading || !tabsHost || !viewHost || !emptyHint) return;
 
     heading.textContent = options.title;
-    settingsBtn.textContent = options.t("dock.openSettings");
+    if (settingsBtn) {
+      settingsBtn.textContent = options.t("dock.openSettings");
+    }
 
     const views = filterSupportedDockViews(options.views());
     const state = dockViewState(views, selectedID);

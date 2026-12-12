@@ -5,6 +5,7 @@
   "version": "0.3.0",
   "minAppVersion": "3.8.4",
   "settingsWindow": true,
+  "disabledInPublish": true,
   "frontends": [
     "desktop",
     "desktop-window",

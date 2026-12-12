@@ -53,7 +53,7 @@ flowchart TD
             SettingsMgr["SettingsManager (多文件配置协调器)"]
             JsonStore["JsonStore (单文件串行队列/30s超时/指纹跳写/只读保护)"]
             Logger["Logger (控制台分级日志)"]
-            Platform["Platform (前端类型探测 & isFrontendSupported)"]
+            Platform["Platform (前端类型/发布服务探测 & 环境兼容判定)"]
         end
         
         subgraph CoreUI["统一宿主 UI 容器与反馈 (src/ui/ & src/core/feedback/)"]
@@ -121,9 +121,15 @@ flowchart TD
 ```mermaid
 stateDiagram-v2
     [*] --> Onload: 思源加载插件
-    Onload --> WindowTypeCheck: 检测 body--settings
+    Onload --> PublishCheck: 检测 isPublishService()
+    PublishCheck --> PublishNoop: 发布服务且无 allowInPublish 特性 (短路退出)
+    PublishCheck --> PublishRuntime: 发布服务且含 allowInPublish 特性 (内存默认配置 / 屏蔽设置入口)
+    PublishCheck --> WindowTypeCheck: 工作区环境检测 body--settings
     WindowTypeCheck --> SettingsWindowMode: body--settings (独立设置窗口)
     WindowTypeCheck --> MainWindowMode: 主工作区窗口
+    
+    PublishNoop --> [*]
+    PublishRuntime --> FeaturesEnabling
     
     SettingsWindowMode --> SettingsMounted: 仅加载 SettingsManager 与设置窗口实例
     SettingsMounted --> [*]: 关闭或卸载
@@ -131,9 +137,9 @@ stateDiagram-v2
     MainWindowMode --> Initializing: 初始化 Platform / Logger / SettingsManager
     Initializing --> CatalogLoaded: 注册 FeatureCatalog / MenuRouter / Dock
     CatalogLoaded --> FeaturesEnabling: FeatureManager.initialize() 串行启动兼容特性
-    FeaturesEnabling --> Ready: onLayoutReady (挂载 StatusBar 与 TopBar)
+    FeaturesEnabling --> Ready: onLayoutReady (按环境挂载 StatusBar 与 TopBar)
     
-    Ready --> DataChanged: onDataChanged (跨窗口或外部数据同步)
+    Ready --> DataChanged: onDataChanged (工作区跨窗口或外部数据同步)
     DataChanged --> Ready: reloadData -> reloadAfterExternalChange -> 协调启停与 Dock
     
     Ready --> Onunload: 禁用插件 / 退出思源
@@ -143,10 +149,11 @@ stateDiagram-v2
 ```
 
 - **主要职责**：
-  - 继承思源官方 `Plugin`，维护顶层 `registrations` 列表；
+  - 继承思源官方 `Plugin`，维护并导出顶层 `FEATURE_REGISTRATIONS`（`registrations`）列表；
+  - **发布服务运行隔离 (`isPublishService()`)**：当运行在思源发布服务（`window.siyuan.isPublish === true`）时，`openSetting()` 与 `onDataChanged()` 立即短路返回；若 `settingsInstance` 为真或没有任何注册特性在当前发布会话具备运行条件（`defaultEnabled === true && isFeatureEnvironmentSupported(registration)`），`initialize()` 直接返回，不注册图标、不读取私有配置文件，也不挂载任何宿主入口；若至少有一个特性可在当前发布会话运行，则注册图标并以内存默认配置完成 `SettingsManager.load()`（零 `/api/file/getFile` 请求），不创建 `createSettingsWindow` 与 `PluginStatusBar`，安装 `MenuRouter`，仅在存在可在当前发布会话运行且提供 `dockView` 的特性时以 `openSettings: undefined` 注册无设置按钮的 `registerDock`，并在 `onLayoutReady()` 中以 `openSettings: undefined` 注册无设置入口的 `registerTopBar`（点击时若渲染项数为 `0` 则调用 `menu.close()` 复位 `#commonMenu` 状态并不展开空菜单）；
   - **独立设置窗口隔离 (`body--settings`)**：通过 `document.body.classList.contains("body--settings")` 识别独立设置窗口。在设置窗口中仅初始化 `SettingsManager` 与 `createSettingsWindow`（`onload()` 阶段不自动弹窗，由 `openSetting()` 等待 `ready` 后打开）；不实例化 `FeatureManager`（`manager === undefined`），受当前平台支持且配置为启用的特性其 `runtimePhase` 派生为 `"configured"`（显示「已配置启用（运行状态请看主窗口）」），不挂载 Dock、`MenuRouter`、`PluginStatusBar` 或任何 Feature 运行时；
-  - **主窗口启动与卸载**：在主工作区窗口中初始化 `Platform`（注入 `getFrontend`）、`Logger`、`SettingsManager`，并行加载 `omnikit-core.json` 与各 Feature 配置；实例化并向 `FeatureCatalog` 注册各 Feature，创建 `UiFeedback`、`MenuRegistry`、`PluginStatusBar`、`FeatureManager`、设置窗口、`MenuRouter` 与 `registerDock`（返回 `{ refresh, dispose }`），再调用 `manager.initialize()` 依次激活已启用且平台支持的功能；`onLayoutReady()` 等待 `ready` 后挂载 `PluginStatusBar` 与 `registerTopBar`；`onunload()` 标记 `unloading = true`，销毁状态栏与订阅，先调用 `manager.freezeAll()` 同步废止所有 `FeatureScope`，再销毁 `MenuRouter`、关闭设置弹窗并调用 `manager.disposeAll()` 按逆序执行各 Feature 的 `deactivate()`，最后在 `finally` 中调用 `dock.dispose()` 清理侧边栏组件实例；
-  - **外部数据同步 (`onDataChanged`)**：先等待 `ready` 完成且全程不回写文件。主窗口依次执行：① 遍历 `registrations` 调用可选 `reloadData(this)` 重载已初始化的业务数据存储；② 调用 `settingsManager.reloadAfterExternalChange()` 重读配置；③ 若 `"core"` 发生变更则调用 `manager.reconcileFromLoadedSettings()` 协调启停，对发生变更的 Feature 调用 `manager.notifySettingsChanged(id)`；④ 调用 `dock.refresh()` 刷新侧边栏视图。独立设置窗口仅执行 `settingsManager.reloadAfterExternalChange()` 驱动界面更新与冲突提示。
+  - **主窗口启动与卸载**：在主工作区窗口中初始化 `Platform`（注入 `getFrontend`）、`Logger`、`SettingsManager`，并行加载 `omnikit-core.json` 与各 Feature 配置；实例化并向 `FeatureCatalog` 注册各 Feature（同步对齐 `registration.allowInPublish` 元数据），创建 `UiFeedback`、`MenuRegistry`、`PluginStatusBar`、`FeatureManager`、设置窗口、`MenuRouter` 与 `registerDock`（返回 `{ refresh, dispose }`），再调用 `manager.initialize()` 依次激活已启用且环境兼容的功能；`onLayoutReady()` 等待 `ready` 后挂载 `PluginStatusBar` 与 `registerTopBar`；`onunload()` 标记 `unloading = true`，销毁状态栏与订阅，先调用 `manager.freezeAll()` 同步废止所有 `FeatureScope`，再销毁 `MenuRouter`、关闭设置弹窗并调用 `manager.disposeAll()` 按逆序执行各 Feature 的 `deactivate()`，最后在 `finally` 中调用 `dock.dispose()` 清理侧边栏组件实例；
+  - **外部数据同步 (`onDataChanged`)**：先等待 `ready` 完成（发布服务环境下直接返回）且全程不回写文件。主窗口依次执行：① 遍历 `registrations` 调用可选 `reloadData(this)` 重载已初始化的业务数据存储；② 调用 `settingsManager.reloadAfterExternalChange()` 重读配置；③ 若 `"core"` 发生变更则调用 `manager.reconcileFromLoadedSettings()` 协调启停，对发生变更的 Feature 调用 `manager.notifySettingsChanged(id)`；④ 调用 `dock.refresh()` 刷新侧边栏视图。独立设置窗口仅执行 `settingsManager.reloadAfterExternalChange()` 驱动界面更新与冲突提示。
 
 ### 3.2 `FeatureCatalog`、`FeatureRegistration` 与 `FeatureManager`
 - **文件位置**：`src/core/framework/FeatureCatalog.ts`、`src/core/framework/FeatureRegistration.ts`、`src/core/framework/FeatureManager.ts`
@@ -181,6 +188,7 @@ export interface FeatureRegistration<T> {
     t: (key: string, values?: Record<string, string | number>) => string;
   }>;
   readonly frontends?: readonly SiyuanFrontend[];
+  readonly allowInPublish?: boolean;
   readonly reloadData?: (plugin: Plugin) => Promise<void>;
 }
 ```
@@ -188,14 +196,14 @@ export interface FeatureRegistration<T> {
 - **存储文件名派生与校验辅助函数 (`FeatureRegistration.ts`)**：
   - `featureConfigFile(id)`：校验 `id` 格式并将其从驼峰/kebab-case 归一化为 `feature-${slug}-settings.json`；
   - `featureDataFile(id, dataName)` / `isFeatureDataFile(id, dataName, file)`：生成并校验业务数据文件名 `feature-${slug}-${dataName}.json`（禁止 `dataName === "settings"`）；
-  - `defineFeature(registration)` / `validateFeatureFiles(ids)`：在定义与注册阶段强制校验 `registration.file === featureConfigFile(registration.id)` 且无 ID 或文件名碰撞。
+  - `defineFeature(registration)` / `validateFeatureFiles(ids)`：在定义与注册阶段强制校验 `registration.file === featureConfigFile(registration.id)` 且无 ID 或文件名碰撞，并在 `create(plugin, settings)` 时将 `registration.allowInPublish` 自动对齐至实例 `feature.meta.allowInPublish`。
 - **六状态机 (`FeaturePhase`) 与串行生命周期管理 (`FeatureManager`)**：
   - 状态取值：`"disabled" | "enabling" | "enabled" | "disabling" | "error" | "unsupported"`；
 
 ```mermaid
 stateDiagram-v2
     [*] --> Disabled
-    Disabled --> Unsupported: !isFrontendSupported(frontends)
+    Disabled --> Unsupported: !isFeatureEnvironmentSupported(meta)
     Disabled --> Enabling: activate() [进入单 Feature 串行队列]
     Enabling --> Enabled: onEnable() 完成且 Scope 仍活跃
     Enabling --> Error: onEnable() 抛错 (销毁 Scope，保留启用偏好)
@@ -209,9 +217,9 @@ stateDiagram-v2
 ```
 
   - **单 Feature 串行队列 (`enqueue`) 与状态回滚**：每个 Feature 拥有独立的 Promise 队列；`setEnabled(id, desired, persist)` 先变更运行态再持久化 `omnikit-core.json`，若激活后持久化失败则自动回滚调用 `deactivate()`，若停用后持久化失败则尝试重新 `activate()` 恢复原运行态；启动或激活失败时将异常记入 `startupErrors` 并置为 `"error"`，不篡改用户在 `omnikit-core.json` 中的期望偏好；
-  - **平台兼容性设防与只读偏好保护**：
-    1. 在 `initialize()` 与 `reconcileFromLoadedSettings()` 中，若 `!isFrontendSupported(feature.meta.frontends)`，直接跳过激活（`BaseFeature.status` 动态返回 `"unsupported"`），不分配 `FeatureScope`，也不修改 `omnikit-core.json` 中跨端同步的启用偏好；
-    2. `setEnabled(id, ...)` 遇到不支持当前平台的功能时直接返回 `false` 并拒绝写入配置；
+  - **环境兼容性设防与只读偏好保护**：
+    1. 在 `initialize()` 与 `reconcileFromLoadedSettings()` 中，若 `!isFeatureEnvironmentSupported(feature.meta)`（前端平台不匹配，或在发布服务下未显式声明 `allowInPublish: true`），直接跳过激活（`BaseFeature.status` 动态返回 `"unsupported"`），不分配 `FeatureScope`，也不修改 `omnikit-core.json` 中跨端同步的启用偏好；
+    2. `setEnabled(id, ...)` 遇到不支持当前平台或发布服务环境的功能时直接返回 `false` 并拒绝写入配置；
     3. 当 `omnikit-core.json` 或该功能的 `feature-*-settings.json` 处于 `needsRecovery` 只读保护状态（`!settings.isPreferenceReliable(id)`）时，跳过启动与自动协调，保留当前运行状态与原文件不被覆盖。
 
 ### 3.3 `BaseFeature`、`FeatureScope` 与 `FeatureContext`
@@ -231,6 +239,7 @@ export interface FeatureContext {
 ```
 
 - **资源托管与取消边界**：
+  - `FeatureMetadata` 包含 `frontends?: readonly SiyuanFrontend[]` 与 `allowInPublish?: boolean`；`BaseFeature.status` 与 `BaseFeature.activate(context)` 统一通过 `isFeatureEnvironmentSupported(this.meta)` 校验前端平台与发布服务运行许可，校验不通过时返回 `"unsupported"` 或拒绝激活；
   - `BaseFeature.activate(context)` 为当次激活创建专属 `FeatureScope` 并通过 `context.feedback.forScope(scope)` 绑定通知作用域；
   - `FeatureScope` 封装 `AbortController` 与 `disposers` 列表：
     - `scope.own(disposer)`：登记运行期副作用（EventBus 监听、DOM 监听、定时器、菜单贡献），若登记时 Scope 已失活则立即执行清理；
@@ -250,7 +259,7 @@ export interface FeatureContext {
     - **唯一缺失判定**：仅当 HTTP 状态码为 `202` 且响应 JSON `code === 404` 时判定为文件未创建，采用内存 `codec.defaults()` 且不立即写盘；
     - **损坏与异常只读保护 (`needsRecovery`)**：当 HTTP `200` 返回空串/纯空白、JSON 语法解析失败、`codec.parse` 结构校验失败，或遭遇网络错误、超时、非 `202+404` 的 HTTP 错误时，调用 `enterReadOnly(reason, backup)` 进入只读保护模式（拒绝后续 `update()` 写入）；
     - **备份与恢复 (`recoverWithBackup`)**：仅当 `rawToBackup !== undefined`（即读取到了物理损坏内容而非网络/读取传输失败）时允许恢复；若损坏内容为非空白字符串或对象，先保存为 `${file}.backup-${Date.now()}.json`（纯空白文件不生成空备份），再将默认配置写回原文件并解除只读状态；
-  - **并发容错加载与默认 `User-Agent` 补全**：`SettingsManager.load()` 使用 `Promise.allSettled` 并发加载全部 Store，单个文件损坏仅使该 Store 进入只读保护，不阻断插件启动与设置恢复界面挂载；加载后若 `omnikit-core.json` 可写且 `general.userAgent.trim() === ""`，自动回填 `DEFAULT_USER_AGENT` 并落盘（`getUserAgent()` 同时保留 `.trim() || DEFAULT_USER_AGENT` 回退）。
+  - **并发容错加载与默认 `User-Agent` 补全**：在工作区环境中，`SettingsManager.load()` 使用 `Promise.allSettled` 并发加载全部 Store，单个文件损坏仅使该 Store 进入只读保护，不阻断插件启动与设置恢复界面挂载；加载后若 `omnikit-core.json` 可写且 `general.userAgent.trim() === ""`，自动回填 `DEFAULT_USER_AGENT` 并落盘（`getUserAgent()` 同时保留 `.trim() || DEFAULT_USER_AGENT` 回退）；在发布服务（`isPublishService() === true`）环境中，`load()` 直接返回并保留全部 `JsonStore` 的干净内存默认值（`codec.defaults()`，`needsRecovery === false`，不发起 `/api/file/getFile` 请求或写盘），`reloadAfterExternalChange()` 直接返回 `[]`。
 
 ### 3.5 `KernelClient` 与宿主适配基础设施 (`src/core/host/`)
 - **`KernelClient` & `kernelOutcome` (`KernelClient.ts`、`kernelOutcome.ts`)**：
@@ -269,13 +278,13 @@ export interface FeatureContext {
   - `dom.ts`：导出 `PROTECTED_CONTAINER_SELECTOR`（`[data-type="NodeCodeBlock"], [data-type="NodeBlockQueryEmbed"], [data-type="NodeAttributeView"], [data-type="NodeMathBlock"], [data-type="NodeHTMLBlock"], .protyle-wysiwyg__embed, .av, .render-node, pre, code`）与 `isInsideProtectedContainer(node)`；
   - `id.ts`：导出 `createRuntimeId(prefix)`，使用时间戳与进程内单调计数器生成唯一 ID，兼容非 HTTPS（`window.isSecureContext === false`）无 `crypto.randomUUID()` 的局域网环境；
   - `describeError.ts`：将 `Error`、思源 `{ msg, code }` 响应或字符串格式化为可读文本，消除 `[object Object]`；
-  - `Platform.ts`：通过注入的 `getFrontend()` 探测前端环境（回退 DOM `#sidebar` 与 UA 推断），导出与思源内核 `IsTargetSupported` 逻辑一致的 `isFrontendSupported(declared, current)` 及 `isMobileFrontend()`；
+  - `Platform.ts`：不直接引入 `"siyuan"` 运行时模块，通过注入的 `getFrontend()`（`setFrontendResolver`）探测前端环境（回退 DOM `#sidebar` 与 UA 推断），通过可选注入的 `setPublishResolver` 或 `window?.siyuan?.isPublish === true` 判定发布服务环境（`isPublishService(publishOverride?)`），并导出与思源内核 `IsTargetSupported` 逻辑一致的 `isFrontendSupported(declared, current)`、`isMobileFrontend()` 及综合前端与发布服务门禁的 `isFeatureEnvironmentSupported(meta, options?)`；
   - `Logger.ts`：全局共享 `Logger.shared`，输出格式 `[OmniKit][{level}] {message}`；`info` / `warn` / `error` 始终输出至控制台，仅 `debug` 受 `general.debugLog` 动态控制，不向工作区写入文件。
 
 ### 3.6 统一 UI 容器与反馈服务 (`src/ui/` & `src/core/feedback/`)
 - **统一侧边栏容器 (`src/ui/dock/registerDock.ts`)**：
   - 仅注册 1 个思源侧边栏槽位（`type: "omnikit-dock"`，`position: "RightBottom"`），返回 `{ refresh, dispose }` 句柄；
-  - `views()` 动态筛选 `manager.isRunning(id)` 且通过 `filterSupportedDockViews` 的特性视图；`dockViewState` 控制多视图显示 Tab 栏、单视图隐藏 Tab 栏独占、零视图显示 `dock.empty` 空状态指引与底部「打开设置」按钮；
+  - `views()` 动态筛选 `manager.isRunning(id)` 且通过 `filterSupportedDockViews`（基于 `isFeatureEnvironmentSupported`）的特性视图；`dockViewState` 控制多视图显示 Tab 栏、单视图隐藏 Tab 栏独占、零视图显示 `dock.empty` 空状态指引；`RegisterDockOptions.openSettings` 为可选回调，工作区环境下渲染底部「打开设置」按钮，传入 `undefined`（发布服务环境）时不创建设置按钮；
   - 缓存当前挂载的 `mountedID`、`mountedComponent` 与 `lastTabsSignature`，同一视图保持激活时复用 Svelte 5 实例，切换或停用时调用 `unmount`；宿主 Dock `update()` 触发时派发 `window` `"omnikit-dock-tab-activated"` 事件通知活动视图刷新；`dispose()` 在插件卸载时幂等卸载已挂载视图，并在移动端调用 `plugin.removeDock` 清理宿主侧栏注册项。
 - **统一设置面板与草稿协议 (`src/ui/settings/SettingsRoot.svelte`、`SettingsSidebar.svelte`、`GeneralSettingsCard.svelte`、`FeatureSettingsCard.svelte`、`SettingsSaveBar.svelte`、`mountSettings.ts`、`DraftParticipant.ts`)**：
   - `createSettingsWindow` 使用思源 `Dialog`（`860px × 600px`）挂载 `SettingsRoot.svelte`；`close()` 在调用 `dialog.destroy()` 前先清空实例引用，防止思源异步 `destroyCallback` 误清理新实例；
@@ -284,7 +293,7 @@ export interface FeatureContext {
   - **只读隔离、恢复协调、冲突检测与保存序**：全局「恢复默认值」仅重置未处于 `needsRecovery` 且当前平台支持的可写草稿，不写盘；点击「保存设置」按“校验全部脏草稿 → 依次保存各变更 Feature Store → 保存 Core Store → `manager.reconcileFromLoadedSettings()` → `manager.notifySettingsChanged(id)`”顺序执行；核心或功能配置从 `needsRecovery` 执行备份恢复解除只读后自动调用 `manager.reconcileFromLoadedSettings()` 协调运行态；当外部同步与未保存草稿冲突（或抛出 `SettingsConflictError`）时显示冲突横幅并提供「放弃草稿并载入」；`User-Agent` 输入框通过 `data-omnikit-field="user-agent"` 焦点检测与脏状态保护防止编辑中被外部同步覆盖；
   - **不支持平台卡片呈现**：`unsupported` 特性的设置卡片保持渲染，总开关置灰禁用并展示 `runtime.unsupported` 与支持平台说明，但卡片内专属设置组件仍允许预调并保存至该特性独立的 `feature-*-settings.json`。
 - **统一顶栏入口 (`src/ui/topbar/registerTopBar.ts`)**：
-  - 注册唯一顶栏图标（`id: "omnikit-core"`）；左键单击与右键菜单第一项固定为「OmniKit 设置」，随后插入 `separator_settings` 分隔线并调用 `menus.render("topbar", ...)` 渲染已启用 Feature 的顶栏动作（左键菜单在渲染项数为 `0` 时自动移除尾部悬空分隔线）；从 `getActiveEditor()` 提取当前文档 `rootID` 与 `protyle`（桌面布局端焦点位于侧边栏面板时从 `getAllModels().editor` 选取最近活动的可见主文档页签）；桌面端按图标（或 `#barMore` / `#barPlugins`）坐标锚定弹出，移动端调用 `menu.fullscreen()`。
+  - 注册唯一顶栏图标（`id: "omnikit-core"`）；当传入可选 `openSettings` 回调（工作区环境）时，左键单击与右键菜单第一项固定为「OmniKit 设置」，随后插入 `separator_settings` 分隔线并调用 `menus.render("topbar", ...)` 渲染已启用 Feature 的顶栏动作（左键菜单在渲染项数为 `0` 时自动移除尾部悬空分隔线）；当 `openSettings` 为 `undefined`（发布服务环境）时，省略「OmniKit 设置」菜单项与分隔线，且左键单击在渲染项数为 `0` 时不弹出空菜单；从 `getActiveEditor()` 提取当前文档 `rootID` 与 `protyle`（桌面布局端焦点位于侧边栏面板时从 `getAllModels().editor` 选取最近活动的可见主文档页签）；桌面端按图标（或 `#barMore` / `#barPlugins`）坐标锚定弹出，移动端调用 `menu.fullscreen()`。
 - **统一菜单路由与注册表 (`src/core/feedback/MenuRouter.ts`、`MenuRegistry.ts`)**：
   - `MenuRouter` 监听 `click-editortitleicon`（`doc-title`）、`open-menu-doctree`（`doc-tree`）、`open-menu-image`（`image`）、`open-menu-link`（`link`）、`click-blockicon`（`blockicon`）5 类宿主事件，提取标准化 `HostMenuContext`（在 `doc-tree` 中通过 `extractDocTreeDocumentIDs` 过滤纯笔记本根节点与关闭节点，保留普通文档节点及开启 `boxDocEnabled` 时的打开态笔记本文档节点）；
   - `MenuRegistry` 按 `location/owner/id` 管理各 Feature 在 `FeatureScope` 内注册的 `provider` 与可选 `matcher`；渲染与点击时双重核验 `scope.active && isFeatureRunning(owner)`（菜单展开期间若功能被停用，点击时触发 `menu.featureInactive` 轻量提示）；
@@ -332,8 +341,8 @@ SiYuan 工作区目录：data/storage/petal/siyuan-plugin-omnikit/
    - 配置与校验器：定义配置类型与 `StoreCodec<T>`；
    - `<FeatureName>Feature.ts`：继承 `BaseFeature`，在 `onEnable(context, scope)` 中通过 `scope.own(...)` 或 `context.menus.contribute(scope, ...)` 注册事件与菜单；
    - 设置与可选 Dock 组件：实现接入 `DraftParticipant` 协议的 Svelte 5 `settingsView` 及可选 `dockView`；
-   - `registration.ts`：调用 `defineFeature<T>({ ... })` 声明元数据（按需配置 `frontends` 与 `reloadData`）；
-3. **注册挂载与国际化**：在 `src/core/OmniKitPlugin.ts` 的 `registrations` 数组中追加该注册项（无需修改 `CoreSettings` schema 或 `SettingsRoot.svelte`），并在 `src/i18n/zh-CN.json` 与 `src/i18n/en.json` 中同步补充对齐的国际化键。
+   - `registration.ts`：调用 `defineFeature<T>({ ... })` 声明元数据（按需配置 `frontends`、`allowInPublish` 与 `reloadData`）；
+3. **注册挂载与国际化**：在 `src/core/OmniKitPlugin.ts` 的 `registrations` 数组中追加该注册项（无需修改 `CoreSettings` schema 或 `SettingsRoot.svelte`，并核对 `plugin.json` 的 `disabledInPublish` 与已注册功能集合的 `allowInPublish` 声明保持一致），并在 `src/i18n/zh-CN.json` 与 `src/i18n/en.json` 中同步补充对齐的国际化键。
 
 ### 5.2 SQL 辅助查询规范
 - 需要跨文档检索或减少多次 HTTP 请求往返时，可调用思源 `/api/query/sql` 执行**只读**辅助查询（传入 `{ stmt, mode: "readonly" }` 并感知响应的 `limit` / `truncated`）；
@@ -342,7 +351,7 @@ SiYuan 工作区目录：data/storage/petal/siyuan-plugin-omnikit/
 ### 5.3 Feature 扩展通用自查清单
 - [ ] 是否严格面向 `BaseFeature` 与 `FeatureContext` 编程，且不存在任何跨 Feature 的代码 `import` 或 Core 层针对 Feature ID 的硬编码分支？
 - [ ] 是否通过 `defineFeature` 声明了 `featureConfigFile(id)`，业务数据文件是否符合 `featureDataFile(id, dataName)` 命名且与设置重置隔离？
-- [ ] 是否正确声明了 `frontends`（5+1 取值集合），在不支持的平台上保持 `unsupported`、不执行初始化与注册，且不篡改跨端同步的启用偏好？
+- [ ] 是否正确声明了 `frontends`（5+1 取值集合）与 `allowInPublish`（默认 `false`，且与 `plugin.json` 的 `disabledInPublish` 保持一致），在不支持的平台或发布服务环境下保持 `unsupported`、不执行初始化与注册，且不篡改跨端同步的启用偏好？
 - [ ] 所有事件监听、DOM 观察器、定时器与菜单项是否均绑定至 `FeatureScope`（`scope.own`），异步任务是否感知 `scope.signal` 并由 `UiFeedback` 静默处理 `AbortError`？
 - [ ] 菜单项是否全部通过 `MenuRegistry.contribute` 注册（不在 Feature 内硬编码 `[OmniKit]` 前缀，复选框菜单使用声明式 `checked` 属性）？
 - [ ] 设置面板是否实现 `DraftParticipant` 协议接入全局浮动保存栏（卡片内不自建独立保存/重置按钮），且中英文语言包键名与占位符完全一致？

@@ -2,6 +2,7 @@ import type { Plugin } from "siyuan";
 import { JsonStore, type StoreCodec } from "./JsonStore.ts";
 import type { FeatureRegistration } from "../framework/FeatureRegistration.ts";
 import { Logger } from "../host/Logger.ts";
+import { isPublishService } from "../host/Platform.ts";
 
 export interface GeneralSettings {
   debugLog: boolean;
@@ -91,6 +92,9 @@ export class SettingsManager {
   }
 
   async load(): Promise<void> {
+    if (isPublishService()) {
+      return;
+    }
     const stores = [this.core, ...this.featureStores.values()];
     const results = await Promise.allSettled(stores.map(store => store.load()));
     results.forEach((result, index) => {
@@ -170,6 +174,9 @@ export class SettingsManager {
 
   /** Called on SiYuan onDataChanged. Never writes files back. */
   async reloadAfterExternalChange(): Promise<string[]> {
+    if (isPublishService()) {
+      return [];
+    }
     const entries: Array<[string, JsonStore<any>]> = [["core", this.core], ...this.featureStores.entries()];
     const results = await Promise.allSettled(
       entries.map(async ([id, store]) => ({ id, changed: await store.reload() })),

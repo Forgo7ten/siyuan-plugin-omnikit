@@ -39,6 +39,7 @@ const manifest = JSON.parse(readFileSync(resolveRoot("dist/plugin.json"), "utf8"
 assert.equal(manifest.name, "siyuan-plugin-omnikit");
 assert.equal(pkg.version, manifest.version);
 assert.equal(manifest.minAppVersion, "3.8.4");
+assert.equal(typeof manifest.disabledInPublish, "boolean", "plugin.json must declare boolean disabledInPublish");
 assert.equal(manifest.icon, "icon.png");
 assert.equal(manifest.preview, "preview.png");
 for (const locale of ["en", "zh-CN"]) {
