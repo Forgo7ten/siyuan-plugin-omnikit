@@ -54,7 +54,7 @@ Converts images into WebP format and downloads remote image URLs into local work
 - **Manual Single Image Compression & Preview**:
   - Right-click an image in the editor and choose `[OmniKit] Compress this image` for immediate conversion;
   - Choose `[OmniKit] Compress…` to open a preview dialog supporting both fixed-quality encoding and MS-SSIM smart optimization while comparing visual quality and file sizes, with options to save as an asset only or replace the document reference.
-- **Document Batch Compression**: Right-click a document node in the file tree, on the document title bar (`[OmniKit] Compress all images in this document`), or select **Compress all images in this document** from the top-bar menu to process all images in the document.
+- **Document Batch Compression**: Right-click a document node in the file tree, on the document title bar (`[OmniKit] Compress all images in this document`), or select **Compress all images in this document** from the top-bar menu, then confirm in the prompt dialog to batch-process all images in the document.
 - **Remote Image Localization**: Detects newly inserted external HTTP/HTTPS images in authorized documents and downloads them into the local `assets/` directory.
 - **Records Dock & Reference Revert**:
   - Open the OmniKit Dock in the sidebar to view the mapping between originals and their latest compressed WebP along with asset statuses;

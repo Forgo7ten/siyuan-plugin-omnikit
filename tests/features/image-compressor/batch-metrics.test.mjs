@@ -66,7 +66,7 @@ test('ImageController formats non-zero batch & auto-upload summaries, localizes 
       statusBar: { update(id, text) { statusUpdates.push({ id, text }); }, clear() {} },
     },
     scope,
-    { ui: { copyablePath() {}, notify() {}, progress: () => ({ close() {} }) } },
+    { ui: { confirmBatchCompression: async () => true, copyablePath() {}, notify() {}, progress: () => ({ close() {} }) } },
     tasks,
   );
 
@@ -104,6 +104,7 @@ test('ImageController formats non-zero batch & auto-upload summaries, localizes 
     config: () => defaultImageFeatureConfig(),
     userAgent: () => 'TestUA',
     ui: {
+      confirmBatchCompression: async () => true,
       copyablePath() {},
       notify() {},
       progress: () => ({ update() {}, close() {} }),

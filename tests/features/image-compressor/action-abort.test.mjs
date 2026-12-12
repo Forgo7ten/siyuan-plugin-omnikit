@@ -105,6 +105,7 @@ test("ImageController keeps background batch running across editor switch/destro
       },
     },
     ui: {
+      confirmBatchCompression: async () => true,
       progress(_store, onClose) {
         if (throwProgress) throw new Error("Mount failed");
         capturedOnClose = onClose;

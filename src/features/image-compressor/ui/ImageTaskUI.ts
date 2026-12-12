@@ -53,8 +53,17 @@ export interface CopyablePathDialogOptions {
   width?: string;
 }
 
+export interface BatchConfirmDialogOptions {
+  title: string;
+  message: string;
+  confirmText: string;
+  cancelText: string;
+  width?: string;
+}
+
 /** UI adapter contract consumed by ImageController. */
 export interface ImageUI {
+  confirmBatchCompression(): Promise<boolean>;
   manualCompression(options: {
     sourceName: string;
     defaults: ManualCompressionDefaults;
@@ -170,12 +179,73 @@ export function mountDialog<P extends Record<string, unknown>>(
   };
 }
 
+export function openBatchConfirmDialog(
+  scope: ImageTaskScope,
+  options: BatchConfirmDialogOptions,
+): Promise<boolean> {
+  if (!scope.active) return Promise.resolve(false);
+  return new Promise<boolean>(resolve => {
+    let settled = false;
+    let release: () => void = () => undefined;
+    let dialog: Dialog | undefined;
+    const finish = (confirmed: boolean, fromDestroy = false) => {
+      if (settled) return;
+      settled = true;
+      release();
+      if (!fromDestroy) {
+        dialog?.destroy?.();
+      }
+      resolve(confirmed);
+    };
+    dialog = new Dialog({
+      title: options.title,
+      content:
+        '<div class="b3-dialog__content"><div class="ft__breakword omnikit-batch-confirm-message"></div></div>' +
+        '<div class="b3-dialog__action">' +
+        '<button type="button" class="b3-button b3-button--cancel omnikit-batch-confirm-cancel"></button>' +
+        '<div class="fn__space"></div>' +
+        '<button type="button" class="b3-button b3-button--text omnikit-batch-confirm-submit"></button>' +
+        "</div>",
+      width: options.width ?? "min(520px, 92vw)",
+      destroyCallback: () => {
+        finish(false, true);
+      },
+    });
+    if (settled) return;
+    release = scope.own(() => {
+      finish(false, false);
+    });
+    const messageEl = dialog.element?.querySelector?.<HTMLElement>(".omnikit-batch-confirm-message");
+    const cancelBtn = dialog.element?.querySelector?.<HTMLButtonElement>(".omnikit-batch-confirm-cancel");
+    const confirmBtn = dialog.element?.querySelector?.<HTMLButtonElement>(".omnikit-batch-confirm-submit");
+    if (!messageEl || !cancelBtn || !confirmBtn) {
+      finish(false, false);
+      return;
+    }
+    messageEl.textContent = options.message;
+    cancelBtn.textContent = options.cancelText;
+    confirmBtn.textContent = options.confirmText;
+    cancelBtn.onclick = () => finish(false, false);
+    confirmBtn.onclick = () => finish(true, false);
+    cancelBtn.focus?.({ preventScroll: true });
+  });
+}
+
 export function createImageUI(
   scope: ImageTaskScope,
   t: (key: string, values?: Record<string, string | number>) => string,
   feedback: UiFeedback,
 ): ImageUI {
   return {
+    confirmBatchCompression() {
+      return openBatchConfirmDialog(scope, {
+        title: t("image.batch.confirmTitle"),
+        message: t("image.batch.confirmMessage"),
+        confirmText: t("common.confirm"),
+        cancelText: t("common.cancel"),
+      });
+    },
+
     notify(message, type = "info") {
       feedback.notify(message, type, { timeout: 5000 });
     },

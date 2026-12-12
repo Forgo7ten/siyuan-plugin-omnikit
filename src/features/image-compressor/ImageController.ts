@@ -147,6 +147,14 @@ export class ImageController {
       this.notifyFeedback(this.t("image.batch.alreadyRunning"), "info", 4000);
       return;
     }
+
+    const confirmed = await this.services.ui.confirmBatchCompression();
+    if (!confirmed || !this.scope.active) return;
+
+    if (this.activeDocuments.has(rootID)) {
+      this.notifyFeedback(this.t("image.batch.alreadyRunning"), "info", 4000);
+      return;
+    }
     this.activeDocuments.add(rootID);
 
     let controller: AbortController | undefined;
