@@ -250,12 +250,11 @@ export async function compressSelectedImageCustom(
         sourceName: source.name,
         defaults: {
           quality: config.compression.initialQuality,
-          manualMaxEdge: config.compression.manualMaxEdge,
           smartEnabled: Boolean(config.compression.smartEnabled && smartSupport.supported),
           targetSimilarity: config.compression.targetSimilarity,
           smartSupported: smartSupport.supported,
         },
-        previewEncode: async (quality, manualMaxEdge, smartOptions) => {
+        previewEncode: async (quality, scalePercent, smartOptions) => {
           const smartActive = smartOptions !== undefined
             ? smartOptions.smartEnabled
             : Boolean(config.compression.smartEnabled && smartSupport.supported);
@@ -265,7 +264,7 @@ export async function compressSelectedImageCustom(
             compression: {
               ...config.compression,
               initialQuality: quality,
-              manualMaxEdge,
+              manualScalePercent: scalePercent,
               smartEnabled: smartActive,
               targetSimilarity,
             },

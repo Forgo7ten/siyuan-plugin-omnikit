@@ -18,6 +18,7 @@ export {
 export interface CompressionOptions {
   initialQuality: number;
   manualMaxEdge: number;
+  manualScalePercent?: number;
   minInputBytes: number;
   minSavingBytes: number;
   minSavingRatio: number;
@@ -38,16 +39,22 @@ export function computeTargetDimensions(
   height: number,
   mode: CompressionMode,
   manualMaxEdge: number,
+  manualScalePercent = 100,
 ): { width: number; height: number } {
   if (mode === "auto" || mode === "document") {
     return { width, height };
   }
-  const longest = Math.max(1, width, height);
-  const maxEdge = Math.min(manualMaxEdge, longest);
-  const scale = Math.min(1, maxEdge / longest);
+  const scalePercent = mode === "manual-dialog" ? manualScalePercent : 100;
+  const scaledW = Math.max(1, Math.round((width * scalePercent) / 100));
+  const scaledH = Math.max(1, Math.round((height * scalePercent) / 100));
+  const longest = Math.max(scaledW, scaledH);
+  if (longest <= manualMaxEdge) {
+    return { width: scaledW, height: scaledH };
+  }
+  const cap = manualMaxEdge / longest;
   return {
-    width: Math.max(1, Math.floor(width * scale)),
-    height: Math.max(1, Math.floor(height * scale)),
+    width: Math.max(1, Math.floor(scaledW * cap)),
+    height: Math.max(1, Math.floor(scaledH * cap)),
   };
 }
 
@@ -168,7 +175,7 @@ export async function validateEncodeInput(
   if (!Number.isSafeInteger(info.width * info.height) || info.width * info.height > c.maxPixels) {
     throw new Error("Decoded pixel limit exceeded");
   }
-  const target = computeTargetDimensions(info.width, info.height, mode, c.manualMaxEdge);
+  const target = computeTargetDimensions(info.width, info.height, mode, c.manualMaxEdge, c.manualScalePercent);
   if (target.width > WEBP_MAX_DIMENSION || target.height > WEBP_MAX_DIMENSION) {
     return { kind: "skipped", reason: "dimension-limit-exceeded" };
   }
@@ -376,7 +383,7 @@ export class CanvasWebpEncoder implements ImageCodec {
     if (validated.kind === "skipped") return validated;
     const info = validated.info;
     const c = config.compression;
-    const expected = computeTargetDimensions(info.width, info.height, mode, c.manualMaxEdge);
+    const expected = computeTargetDimensions(info.width, info.height, mode, c.manualMaxEdge, c.manualScalePercent);
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(new Error("Encode deadline exceeded")), c.maxEncodeMs);

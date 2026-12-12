@@ -14,9 +14,9 @@ import {
   type EncodeOptions,
   type EncodeResult,
   type ImageCodec,
+  type ImageConfig,
   type ImageInfo,
 } from "../services/image.ts";
-import type { ImageConfig } from "../policy/parseImageConfig.ts";
 
 export interface AdaptiveImageCompressorOptions {
   workerFactory?: WorkerFactory;
@@ -100,7 +100,7 @@ export class AdaptiveImageCompressor implements ImageCodec {
     if (validated.kind === "skipped") return validated;
     const originalInfo = validated.info;
     const c = config.compression;
-    const target = computeTargetDimensions(originalInfo.width, originalInfo.height, mode, c.manualMaxEdge);
+    const target = computeTargetDimensions(originalInfo.width, originalInfo.height, mode, c.manualMaxEdge, c.manualScalePercent);
 
     const enforceSavings = options.enforceSavings !== false && mode !== "manual-dialog";
     let maxAllowedBytes: number | undefined;

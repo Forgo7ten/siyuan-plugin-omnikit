@@ -51,10 +51,99 @@ function config() {
 
 test("computeTargetDimensions preserves original resolution in auto/document and scales proportionally in manual modes", () => {
   assert.deepEqual(computeTargetDimensions(5000, 2500, "auto", 4096), { width: 5000, height: 2500 });
-  assert.deepEqual(computeTargetDimensions(5000, 2500, "document", 2048), { width: 5000, height: 2500 });
+  assert.deepEqual(computeTargetDimensions(5000, 2500, "auto", 4096, 50), { width: 5000, height: 2500 });
+  assert.deepEqual(computeTargetDimensions(5000, 2500, "document", 2048, 50), { width: 5000, height: 2500 });
   assert.deepEqual(computeTargetDimensions(5000, 2500, "manual-quick", 4096), { width: 4096, height: 2048 });
-  assert.deepEqual(computeTargetDimensions(5000, 2500, "manual-dialog", 4096), { width: 4096, height: 2048 });
-  assert.deepEqual(computeTargetDimensions(1200, 800, "manual-dialog", 4096), { width: 1200, height: 800 });
+  assert.deepEqual(computeTargetDimensions(1200, 800, "manual-quick", 4096, 50), { width: 1200, height: 800 });
+
+  // manual-dialog percentage scaling (100%, 75%, 50%, 10%)
+  assert.deepEqual(computeTargetDimensions(1200, 800, "manual-dialog", 4096, 100), { width: 1200, height: 800 });
+  assert.deepEqual(computeTargetDimensions(1200, 800, "manual-dialog", 4096, 75), { width: 900, height: 600 });
+  assert.deepEqual(computeTargetDimensions(1200, 800, "manual-dialog", 4096, 50), { width: 600, height: 400 });
+  assert.deepEqual(computeTargetDimensions(1200, 800, "manual-dialog", 4096, 10), { width: 120, height: 80 });
+
+  // Tiny 1x1 image clamping
+  assert.deepEqual(computeTargetDimensions(1, 1, "manual-dialog", 4096, 10), { width: 1, height: 1 });
+  assert.deepEqual(computeTargetDimensions(3, 2, "manual-dialog", 4096, 10), { width: 1, height: 1 });
+
+  // Percentage scaling combined with manualMaxEdge ceiling
+  assert.deepEqual(computeTargetDimensions(5000, 2500, "manual-dialog", 4096, 100), { width: 4096, height: 2048 });
+  assert.deepEqual(computeTargetDimensions(6000, 4000, "manual-dialog", 4096, 50), { width: 3000, height: 2000 });
+  assert.deepEqual(computeTargetDimensions(10000, 6000, "manual-dialog", 4096, 50), { width: 4096, height: 2457 });
+});
+
+test("CanvasWebpEncoder and AdaptiveImageCompressor perform single-pass percentage scaling with manualMaxEdge ceiling in manual-dialog", async () => {
+  const { AdaptiveImageCompressor } = await import("../../../src/features/image-compressor/similarity/AdaptiveImageCompressor.ts");
+
+  const seenRawRequests = [];
+  const baseEncoder = new CanvasWebpEncoder(
+    async (_blob, req) => {
+      seenRawRequests.push({ width: req.width, height: req.height, quality: req.quality });
+      return webp(req.width, req.height);
+    },
+    async () => ({ width: 64, height: 48 }),
+  );
+
+  const cfg50 = config();
+  cfg50.compression.manualMaxEdge = 2048;
+  cfg50.compression.manualScalePercent = 50;
+
+  // 6000x4000 * 50% = 3000x2000 -> capped by manualMaxEdge=2048 to 2048x1365 in a single pass
+  const fixedRes = await baseEncoder.encode(png(6000, 4000), "big.png", cfg50, undefined, undefined, "manual-dialog");
+  assert.equal(fixedRes.kind, "encoded");
+  assert.deepEqual(seenRawRequests, [{ width: 2048, height: 1365, quality: 0.8 }]);
+  if (fixedRes.kind === "encoded") {
+    assert.equal(fixedRes.value.width, 2048);
+    assert.equal(fixedRes.value.height, 1365);
+  }
+
+  // AdaptiveImageCompressor initializes worker session at the exact single-pass scaled target dimensions
+  let workerInitDims = null;
+  const smartCfg = config();
+  smartCfg.compression.smartEnabled = true;
+  smartCfg.compression.manualMaxEdge = 4096;
+  smartCfg.compression.manualScalePercent = 75;
+
+  const adaptive = new AdaptiveImageCompressor(baseEncoder, {
+    decode: async () => ({ width: 64, height: 48 }),
+    workerFactory: () => {
+      const w = {
+        onmessage: null,
+        onerror: null,
+        postMessage(msg) {
+          queueMicrotask(() => {
+            if (msg.type === "initSession") {
+              workerInitDims = { width: msg.targetWidth, height: msg.targetHeight };
+              w.onmessage?.({ data: { type: "initSession", id: msg.id, width: msg.targetWidth, height: msg.targetHeight, patchCount: 1 } });
+            } else if (msg.type === "encodeAndEvaluate") {
+              const candidate = webp(workerInitDims.width, workerInitDims.height);
+              w.onmessage?.({
+                data: {
+                  type: "encodeAndEvaluate",
+                  id: msg.id,
+                  blob: candidate,
+                  bytes: candidate.size,
+                  similarity: 0.995,
+                },
+              });
+            } else if (msg.type === "dispose" && msg.id !== undefined) {
+              w.onmessage?.({ data: { type: "dispose", id: msg.id } });
+            }
+          });
+        },
+        terminate() {},
+      };
+      return w;
+    },
+  });
+
+  const smartRes = await adaptive.encode(png(1200, 800, 120), "smart.png", smartCfg, undefined, undefined, "manual-dialog");
+  assert.equal(smartRes.kind, "encoded");
+  assert.deepEqual(workerInitDims, { width: 900, height: 600 });
+  if (smartRes.kind === "encoded") {
+    assert.equal(smartRes.value.width, 900);
+    assert.equal(smartRes.value.height, 600);
+  }
 });
 
 test("automatic mode keeps exact source dimensions even above manual edge", async () => {

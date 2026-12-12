@@ -39,15 +39,38 @@ test("manual compression previews in memory, hides EXIF UI controls, and saves t
   assert.match(ui, /manualCompression\(options\)/);
   assert.doesNotMatch(ui, /pickImage/);
   assert.match(dialog, /let replaceCurrent = \$state\(false\)/);
+  assert.match(dialog, /let scalePercent = \$state\(100\)/);
   assert.match(dialog, /let smartEnabled = \$state\(false\)/);
   assert.match(dialog, /image\.dialog\.smartMode/);
+  assert.match(dialog, /image\.dialog\.scale/);
+  assert.match(dialog, /image\.dialog\.scaleHelp/);
+  assert.match(dialog, /image\.dialog\.invalidScale/);
   assert.match(dialog, /preview\.unreachable/);
   assert.match(dialog, /image\.dialog\.unreachableWarning/);
   assert.match(dialog, /formatCompressionRatio\(preview\.originalBytes, preview\.compressedBytes\)/);
-  assert.match(dialog, /max="16383"/);
+  assert.match(dialog, /min="10"[\s\S]*?max="100"[\s\S]*?step="1"/);
+  assert.doesNotMatch(dialog, /manualMaxEdge|image\.dialog\.maxEdge/);
+  assert.match(dialog, /disabled=\{busy \|\| Boolean\(preview && preview\.compressedBytes > preview\.originalBytes && !allowLarger\)\}/);
   assert.match(dialog, /URL\.createObjectURL\(encoded\.file\)/);
   assert.match(dialog, /URL\.revokeObjectURL\(previewURL\)/);
   assert.doesNotMatch(dialog, /window\.confirm|>\s*取消\s*</);
+
+  const zh = JSON.parse(await read("../../../src/i18n/zh-CN.json"));
+  const en = JSON.parse(await read("../../../src/i18n/en.json"));
+  assert.equal(zh["image.dialog.save"], "压缩");
+  assert.equal(en["image.dialog.save"], "Compress");
+  assert.equal(zh["image.dialog.replaceCurrent"], "压缩后替换当前图片");
+  assert.equal(en["image.dialog.replaceCurrent"], "Replace this image after compression");
+  assert.equal(zh["image.dialog.scale"], "长宽缩放");
+  assert.equal(en["image.dialog.scale"], "Dimensions scale");
+  assert.equal(zh["image.dialog.scaleHelp"], "按百分比等比缩放图片宽高（10%–100%）。");
+  assert.equal(en["image.dialog.scaleHelp"], "Proportionally scale image width and height (10%–100%).");
+  assert.equal(zh["image.dialog.invalidScale"], "长宽缩放比例需为 10% 到 100% 之间的整数。");
+  assert.equal(en["image.dialog.invalidScale"], "Dimensions scale must be an integer between 10% and 100%.");
+  assert.equal("image.dialog.maxEdge" in zh, false);
+  assert.equal("image.dialog.maxEdge" in en, false);
+  assert.equal("image.dialog.maxEdgeHelp" in zh, false);
+  assert.equal("image.dialog.maxEdgeHelp" in en, false);
 
   // Settings panel capability gating, mobile perf hint, and mutually exclusive quality vs similarity slider
   assert.match(settingsPanel, /probeSmartCompressionSupport/);
@@ -155,19 +178,22 @@ test("compressSelectedImageCustom wires smart compression defaults, smartOptions
     assert.equal(dialogOpts.defaults.smartSupported, true);
     assert.equal(dialogOpts.defaults.smartEnabled, true);
     assert.equal(dialogOpts.defaults.targetSimilarity, 0.992);
+    assert.equal("manualMaxEdge" in dialogOpts.defaults, false);
 
-    // Smart preview propagates unreachable: true
-    const smartPreview = await dialogOpts.previewEncode(0.8, 2048, { smartEnabled: true, targetSimilarity: 0.995 });
+    // Smart preview propagates unreachable: true, scalePercent, and retains underlying config.compression.manualMaxEdge ceiling
+    const smartPreview = await dialogOpts.previewEncode(0.8, 50, { smartEnabled: true, targetSimilarity: 0.995 });
     assert.equal(smartPreview.unreachable, true);
     assert.equal(seenConfigs[0].compression.smartEnabled, true);
     assert.equal(seenConfigs[0].compression.targetSimilarity, 0.995);
-    assert.equal(seenConfigs[0].compression.manualMaxEdge, 2048);
+    assert.equal(seenConfigs[0].compression.manualScalePercent, 50);
+    assert.equal(seenConfigs[0].compression.manualMaxEdge, 4096);
 
     // Toggling smart search off in dialog overrides global smartEnabled=true
-    const fixedPreview = await dialogOpts.previewEncode(0.65, 2048, { smartEnabled: false, targetSimilarity: 0.995 });
+    const fixedPreview = await dialogOpts.previewEncode(0.65, 80, { smartEnabled: false, targetSimilarity: 0.995 });
     assert.equal(fixedPreview.unreachable, undefined);
     assert.equal(seenConfigs[1].compression.smartEnabled, false);
     assert.equal(seenConfigs[1].compression.initialQuality, 0.65);
+    assert.equal(seenConfigs[1].compression.manualScalePercent, 80);
 
     // Unsupported host disables smart defaults while keeping config untouched
     setSmartSupportResolverForTest(() => ({ supported: false, reason: "webp-encode-unsupported" }));
@@ -365,7 +391,7 @@ test("D02: remote image in compressSelectedImageCustom with replace=false locali
       mockServices,
     );
 
-    const preview = await dialogOptions.previewEncode(0.8, 4096);
+    const preview = await dialogOptions.previewEncode(0.8, 100);
     assert.equal(commitCalls.length, 0);
 
     // Save with replace = false: MUST still localize remote image to assets/test.png,
@@ -566,7 +592,7 @@ test("D02 + P1-3: remote localization unknown aborts WebP replacement and compre
       { rootID, notebook },
       mockServices,
     );
-    const preview = await dialogOptions.previewEncode(0.8, 4096);
+    const preview = await dialogOptions.previewEncode(0.8, 100);
     await dialogOptions.save(preview, true);
     assert.equal(webpSaved, false);
     assert.deepEqual(copyPrompts, [{ path: "assets/u.png", key: "image.single.unknown" }]);
@@ -895,4 +921,173 @@ test("single-image quick and custom replace notifications format signed size-cha
     scope.dispose();
     globalThis.document = priorDoc;
   }
+});
+
+async function createDialogStateHarness(props) {
+  const { stripTypeScriptTypes } = await import("node:module");
+  const svelteSource = await read("../../../src/features/image-compressor/ui/ImageCompressionDialog.svelte");
+  const scriptMatch = /<script lang="ts">([\s\S]*?)<\/script>/.exec(svelteSource);
+  assert.ok(scriptMatch, "ImageCompressionDialog.svelte script block must exist");
+
+  const stripped = stripTypeScriptTypes(
+    scriptMatch[1]
+      .replace(/^\s*import[\s\S]*?;\s*$/gm, "")
+      .replace(/\$props\(\)/g, "__props")
+      .replace(/\$state(?:<[^>]+>)?\((.*?)\)/g, (_m, expr) => expr.trim() || "undefined")
+      .replace(/\$derived\((.*?)\)/g, "$1"),
+  );
+
+  const factory = new Function(
+    "__props",
+    "onMount",
+    "onDestroy",
+    `${stripped}
+    return {
+      prepare,
+      apply,
+      stepScale,
+      discardPreview,
+      get quality() { return quality; },
+      set quality(v) { quality = v; },
+      get scalePercent() { return scalePercent; },
+      set scalePercent(v) { scalePercent = v; },
+      get smartEnabled() { return smartEnabled; },
+      set smartEnabled(v) { smartEnabled = v; },
+      get targetSimilarity() { return targetSimilarity; },
+      set targetSimilarity(v) { targetSimilarity = v; },
+      get replaceCurrent() { return replaceCurrent; },
+      set replaceCurrent(v) { replaceCurrent = v; },
+      get allowLarger() { return allowLarger; },
+      set allowLarger(v) { allowLarger = v; },
+      get preview() { return preview; },
+      get previewURL() { return previewURL; },
+      get originalURL() { return originalURL; },
+      get busy() { return busy; },
+      get error() { return error; },
+      get saveDisabled() { return busy || Boolean(preview && preview.compressedBytes > preview.originalBytes && !allowLarger); },
+    };`,
+  );
+
+  let destroyCb;
+  const instance = factory(
+    props,
+    fn => fn(),
+    fn => { destroyCb = fn; },
+  );
+  instance.destroy = () => destroyCb?.();
+  return instance;
+}
+
+test("ImageCompressionDialog supports direct compression without prior preview, larger-output pause, preview reuse, and scale stepper validation", async () => {
+  const encodeCalls = [];
+  const saveCalls = [];
+  let nextCompressedBytes = 400;
+
+  const makeDialog = () => createDialogStateHarness({
+    sourceName: "sample.png",
+    defaults: {
+      quality: 0.8,
+      smartEnabled: false,
+      targetSimilarity: 0.99,
+      smartSupported: true,
+    },
+    t: key => key,
+    previewEncode: async (quality, scalePercent, smartOptions) => {
+      encodeCalls.push({ quality, scalePercent, smartOptions });
+      return {
+        file: new File([new Uint8Array(nextCompressedBytes)], "sample.webp", { type: "image/webp" }),
+        originalBlob: new Blob([new Uint8Array(1000)], { type: "image/png" }),
+        originalBytes: 1000,
+        compressedBytes: nextCompressedBytes,
+        width: Math.round((1000 * scalePercent) / 100),
+        height: Math.round((800 * scalePercent) / 100),
+        quality,
+      };
+    },
+    save: async (preview, replace) => {
+      saveCalls.push({ compressedBytes: preview.compressedBytes, width: preview.width, replace });
+    },
+  });
+
+  // 1. Direct "Compress" on dialog open without previewing first (compressedBytes <= originalBytes)
+  const dlg1 = await makeDialog();
+  assert.equal(dlg1.scalePercent, 100);
+  assert.equal(dlg1.preview, undefined);
+  assert.equal(dlg1.saveDisabled, false, "Compress button must be enabled immediately on dialog open");
+  dlg1.replaceCurrent = true;
+  await dlg1.apply();
+  assert.equal(encodeCalls.length, 1);
+  assert.equal(encodeCalls[0].scalePercent, 100);
+  assert.equal(saveCalls.length, 1);
+  assert.deepEqual(saveCalls[0], { compressedBytes: 400, width: 1000, replace: true });
+  dlg1.destroy();
+
+  // 2. Direct "Compress" pauses when compressedBytes > originalBytes, populates preview & URLs, then saves once allowLarger is ticked without re-encoding
+  encodeCalls.length = 0;
+  saveCalls.length = 0;
+  nextCompressedBytes = 1400;
+  const dlg2 = await makeDialog();
+  await dlg2.apply();
+  assert.equal(encodeCalls.length, 1, "direct compress encodes once to check output size");
+  assert.equal(saveCalls.length, 0, "must pause before saving when output is larger than original");
+  assert.ok(dlg2.preview, "preview must remain populated so comparison cards and checkbox render");
+  assert.ok(dlg2.previewURL.startsWith("blob:"));
+  assert.ok(dlg2.originalURL.startsWith("blob:"));
+  assert.equal(dlg2.saveDisabled, true, "Compress button disabled until allowLarger is checked");
+
+  // Calling apply() while !allowLarger is a no-op
+  await dlg2.apply();
+  assert.equal(encodeCalls.length, 1);
+  assert.equal(saveCalls.length, 0);
+
+  // User ticks allowLarger and clicks Compress -> reuses preview without re-encoding
+  dlg2.allowLarger = true;
+  assert.equal(dlg2.saveDisabled, false);
+  await dlg2.apply();
+  assert.equal(encodeCalls.length, 1, "must reuse populated preview without double-encoding");
+  assert.equal(saveCalls.length, 1);
+  assert.equal(saveCalls[0].compressedBytes, 1400);
+  dlg2.destroy();
+
+  // 3. Explicit Preview followed by Compress reuses valid preview; parameter/stepper edits discard preview and re-encode
+  encodeCalls.length = 0;
+  saveCalls.length = 0;
+  nextCompressedBytes = 350;
+  const dlg3 = await makeDialog();
+  dlg3.stepScale(-10);
+  dlg3.stepScale(-10);
+  assert.equal(dlg3.scalePercent, 80);
+  await dlg3.prepare();
+  assert.equal(encodeCalls.length, 1);
+  assert.equal(encodeCalls[0].scalePercent, 80);
+  assert.ok(dlg3.preview);
+
+  // Clicking Compress without changing parameters reuses preview (no 2nd encode)
+  await dlg3.apply();
+  assert.equal(encodeCalls.length, 1, "valid preview must be reused without re-encoding");
+  assert.equal(saveCalls.length, 1);
+  assert.equal(saveCalls[0].width, 800);
+
+  // Stepper clamping [10, 100] and discardPreview() on step
+  for (let i = 0; i < 12; i++) dlg3.stepScale(-10);
+  assert.equal(dlg3.scalePercent, 10);
+  assert.equal(dlg3.preview, undefined);
+  for (let i = 0; i < 12; i++) dlg3.stepScale(10);
+  assert.equal(dlg3.scalePercent, 100);
+
+  // 4. Validation errors for invalid scalePercent (< 10, > 100, non-integer, NaN)
+  encodeCalls.length = 0;
+  saveCalls.length = 0;
+  for (const invalidScale of [0, 9, 101, 150, 55.5, Number.NaN]) {
+    dlg3.scalePercent = invalidScale;
+    dlg3.discardPreview();
+    await dlg3.prepare();
+    assert.equal(dlg3.error, "image.dialog.invalidScale", `prepare should reject scale=${invalidScale}`);
+    dlg3.discardPreview();
+    await dlg3.apply();
+    assert.equal(dlg3.error, "image.dialog.invalidScale", `apply should reject scale=${invalidScale}`);
+  }
+  assert.equal(encodeCalls.length, 0);
+  assert.equal(saveCalls.length, 0);
+  dlg3.destroy();
 });

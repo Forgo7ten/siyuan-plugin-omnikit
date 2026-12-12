@@ -34,7 +34,6 @@ export interface ImageTaskScope {
 
 export interface ManualCompressionDefaults {
   quality: number;
-  manualMaxEdge: number;
   smartEnabled?: boolean;
   targetSimilarity?: number;
   smartSupported?: boolean;
@@ -69,7 +68,7 @@ export interface ImageUI {
     defaults: ManualCompressionDefaults;
     previewEncode(
       quality: number,
-      manualMaxEdge: number,
+      scalePercent: number,
       smartOptions?: ManualCompressionSmartOptions,
     ): Promise<ManualCompressionPreview>;
     save(preview: ManualCompressionPreview, replace: boolean): Promise<void>;

@@ -9,7 +9,6 @@
     sourceName: string;
     defaults: {
       quality: number;
-      manualMaxEdge: number;
       smartEnabled?: boolean;
       targetSimilarity?: number;
       smartSupported?: boolean;
@@ -17,7 +16,7 @@
     t: (key: string, values?: Record<string, string | number>) => string;
     previewEncode: (
       quality: number,
-      manualMaxEdge: number,
+      scalePercent: number,
       smartOptions?: { smartEnabled: boolean; targetSimilarity: number },
     ) => Promise<ManualCompressionPreview>;
     save: (preview: ManualCompressionPreview, replace: boolean) => Promise<void>;
@@ -26,7 +25,7 @@
 
   let { sourceName, defaults, t, previewEncode, save, onClose }: Props = $props();
   let quality = $state(0.8);
-  let manualMaxEdge = $state(4096);
+  let scalePercent = $state(100);
   let smartEnabled = $state(false);
   let targetSimilarity = $state(0.99);
   let smartSupported = $derived(Boolean(defaults.smartSupported));
@@ -41,35 +40,47 @@
 
   onMount(() => {
     quality = defaults.quality;
-    manualMaxEdge = defaults.manualMaxEdge;
+    scalePercent = 100;
     smartEnabled = Boolean(defaults.smartSupported && defaults.smartEnabled);
     targetSimilarity = defaults.targetSimilarity ?? 0.99;
   });
 
-  async function prepare(): Promise<void> {
-    if (busy) return;
-    const validMaxEdge = Number.isInteger(manualMaxEdge) && manualMaxEdge >= 512 && manualMaxEdge <= 16383;
+  function validateInputs(): boolean {
     const validQualityOrTarget = smartSupported && smartEnabled
       ? Number.isFinite(targetSimilarity) && targetSimilarity >= 0.90 && targetSimilarity <= 0.999
       : Number.isFinite(quality) && quality >= 0.01 && quality <= 1;
-    if (!validMaxEdge || !validQualityOrTarget) {
+    if (!validQualityOrTarget) {
       error = t("image.dialog.invalidSettings");
-      return;
+      return false;
     }
+    if (!Number.isInteger(scalePercent) || scalePercent < 10 || scalePercent > 100) {
+      error = t("image.dialog.invalidScale");
+      return false;
+    }
+    return true;
+  }
+
+  async function encodeToPreview(): Promise<ManualCompressionPreview | undefined> {
+    const encoded = await previewEncode(quality, scalePercent, {
+      smartEnabled: Boolean(smartSupported && smartEnabled),
+      targetSimilarity,
+    });
+    if (destroyed) return undefined;
+    if (previewURL) URL.revokeObjectURL(previewURL);
+    if (originalURL) URL.revokeObjectURL(originalURL);
+    preview = encoded;
+    previewURL = URL.createObjectURL(encoded.file);
+    originalURL = URL.createObjectURL(encoded.originalBlob);
+    allowLarger = false;
+    return encoded;
+  }
+
+  async function prepare(): Promise<void> {
+    if (busy || !validateInputs()) return;
     busy = true;
     error = "";
     try {
-      const encoded = await previewEncode(quality, manualMaxEdge, {
-        smartEnabled: Boolean(smartSupported && smartEnabled),
-        targetSimilarity,
-      });
-      if (destroyed) return;
-      if (previewURL) URL.revokeObjectURL(previewURL);
-      if (originalURL) URL.revokeObjectURL(originalURL);
-      preview = encoded;
-      previewURL = URL.createObjectURL(encoded.file);
-      originalURL = URL.createObjectURL(encoded.originalBlob);
-      allowLarger = false;
+      await encodeToPreview();
     } catch {
       if (!destroyed) error = t("image.dialog.previewFailed");
     } finally {
@@ -78,11 +89,20 @@
   }
 
   async function apply(): Promise<void> {
-    if (!preview || busy || preview.compressedBytes > preview.originalBytes && !allowLarger) return;
+    if (busy || (preview && preview.compressedBytes > preview.originalBytes && !allowLarger)) return;
+    let current = preview;
+    if (!current && !validateInputs()) return;
     busy = true;
     error = "";
     try {
-      await save(preview, replaceCurrent);
+      if (!current) {
+        current = await encodeToPreview();
+        if (!current) return;
+      }
+      if (current.compressedBytes > current.originalBytes && !allowLarger) {
+        return;
+      }
+      await save(current, replaceCurrent);
     } catch {
       if (!destroyed) {
         error = t("image.dialog.saveFailed");
@@ -92,9 +112,16 @@
     }
   }
 
+  function stepScale(delta: -10 | 10): void {
+    const base = Number.isFinite(scalePercent) ? Math.trunc(scalePercent) : 100;
+    scalePercent = delta < 0 ? Math.max(10, base - 10) : Math.min(100, base + 10);
+    discardPreview();
+  }
+
   function discardPreview(): void {
     preview = undefined;
     allowLarger = false;
+    error = "";
     if (previewURL) URL.revokeObjectURL(previewURL);
     if (originalURL) URL.revokeObjectURL(originalURL);
     previewURL = "";
@@ -166,20 +193,38 @@
 
     <div class="card-divider"></div>
 
-    <OmniFormRow title={t("image.dialog.maxEdge")} description={t("image.dialog.maxEdgeHelp")}>
-      <div class="edge-input-group">
+    <OmniFormRow title={t("image.dialog.scale")} description={t("image.dialog.scaleHelp")}>
+      <div class="scale-stepper">
+        <button
+          class="b3-button b3-button--outline scale-step-btn"
+          type="button"
+          onclick={() => stepScale(-10)}
+          disabled={busy || (Number.isFinite(scalePercent) && scalePercent <= 10)}
+          aria-label="-10%"
+        >
+          -
+        </button>
         <input
-          aria-label={t("image.dialog.maxEdge")}
-          class="b3-text-field edge-input"
+          aria-label={t("image.dialog.scale")}
+          class="b3-text-field scale-input"
           type="number"
-          min="512"
-          max="16383"
+          min="10"
+          max="100"
           step="1"
-          bind:value={manualMaxEdge}
+          bind:value={scalePercent}
           oninput={discardPreview}
           disabled={busy}
         />
-        <span class="edge-unit">px</span>
+        <span class="scale-unit">%</span>
+        <button
+          class="b3-button b3-button--outline scale-step-btn"
+          type="button"
+          onclick={() => stepScale(10)}
+          disabled={busy || (Number.isFinite(scalePercent) && scalePercent >= 100)}
+          aria-label="+10%"
+        >
+          +
+        </button>
       </div>
     </OmniFormRow>
 
@@ -312,7 +357,7 @@
       class="b3-button save-btn"
       type="button"
       onclick={apply}
-      disabled={!preview || busy || (preview.compressedBytes > preview.originalBytes && !allowLarger)}
+      disabled={busy || Boolean(preview && preview.compressedBytes > preview.originalBytes && !allowLarger)}
     >
       {t("image.dialog.save")}
     </button>
@@ -381,18 +426,35 @@
     width: 240px;
   }
 
-  .edge-input-group {
+  .scale-stepper {
     display: flex;
     align-items: center;
     gap: 6px;
   }
 
-  .edge-input {
-    width: 100px;
-    text-align: right;
+  .scale-step-btn {
+    min-width: 28px;
+    height: 28px;
+    padding: 0 8px;
+    line-height: 1;
+    font-weight: 600;
   }
 
-  .edge-unit {
+  .scale-input {
+    width: 64px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+    appearance: textfield;
+    -moz-appearance: textfield;
+
+    &::-webkit-outer-spin-button,
+    &::-webkit-inner-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+  }
+
+  .scale-unit {
     color: var(--b3-theme-on-surface-light);
     font-size: 12px;
   }
