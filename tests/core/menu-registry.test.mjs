@@ -497,3 +497,103 @@ test("MenuRegistry renders nested submenu with top-level-only prefix, checkbox b
     globalThis.document = prevDocument;
   }
 });
+
+test("MenuRegistry onMount handle updates label prefix, icon, checkbox state, and disabled click gate", () => {
+  const prevDocument = globalThis.document;
+  globalThis.document = {
+    createElement: tag => ({
+      tagName: tag.toUpperCase(),
+      className: "",
+      attrs: new Map(),
+      setAttribute(name, value) { this.attrs.set(name, value); },
+    }),
+  };
+
+  try {
+    const scope = new FeatureScope();
+    let running = true;
+    let clicked = 0;
+    let capturedHandle = null;
+    const menu = new MenuRegistry(() => running, error => { throw error; });
+
+    menu.contribute(scope, "quick-tools", "doc-tree", "doc-lock", () => [
+      {
+        id: "lock",
+        label: "锁定编辑",
+        icon: "iconLock",
+        checked: false,
+        disabled: true,
+        onMount: handle => { capturedHandle = handle; },
+        run: () => { clicked++; },
+      },
+    ]);
+
+    const items = [];
+    menu.render("doc-tree", { addItem: item => items.push(item) }, {
+      location: "doc-tree",
+      selectedDocumentIDs: ["20260101000000-abcdefg"],
+      selectedDocumentCount: 1,
+    });
+
+    assert.equal(items.length, 1);
+    assert.equal(items[0].disabled, true);
+    assert.equal(items[0].label, "[OmniKit] 锁定编辑");
+
+    const labelEl = { textContent: "[OmniKit] 锁定编辑" };
+    const useEl = {
+      attrs: new Map([["xlink:href", "#iconLock"]]),
+      setAttribute(name, value) { this.attrs.set(name, value); },
+    };
+    const buttonEl = {
+      isConnected: true,
+      classes: new Set(),
+      attrs: new Map([["disabled", "disabled"]]),
+      children: [],
+      classList: { add(name) { buttonEl.classes.add(name); } },
+      setAttribute(name, value) { this.attrs.set(name, value); },
+      removeAttribute(name) { this.attrs.delete(name); },
+      querySelector(selector) {
+        if (selector === ".b3-menu__label") return labelEl;
+        if (selector === ".b3-menu__icon use") return useEl;
+        if (selector === ".omnikit-menu-checkbox") {
+          return this.children.find(child => child.className === "omnikit-menu-checkbox") ?? null;
+        }
+        return null;
+      },
+      appendChild(child) { this.children.push(child); },
+    };
+
+    items[0].bind(buttonEl);
+    assert.ok(capturedHandle);
+    assert.equal(buttonEl.attrs.get("aria-checked"), "false");
+
+    // Disabled initially: click is blocked
+    items[0].click();
+    assert.equal(clicked, 0);
+
+    // Async update transitions to unlocked action and enables button
+    capturedHandle.update({
+      label: "解锁编辑",
+      icon: "iconUnlock",
+      checked: true,
+      disabled: false,
+    });
+
+    assert.equal(labelEl.textContent, "[OmniKit] 解锁编辑");
+    assert.equal(useEl.attrs.get("xlink:href"), "#iconUnlock");
+    assert.equal(buttonEl.attrs.get("aria-checked"), "true");
+    assert.equal(buttonEl.attrs.has("disabled"), false);
+    assert.equal(buttonEl.children.length, 1);
+
+    items[0].click();
+    assert.equal(clicked, 1);
+
+    // Disconnected element ignores subsequent updates
+    buttonEl.isConnected = false;
+    assert.equal(capturedHandle.isConnected(), false);
+    capturedHandle.update({ label: "不会生效", disabled: true });
+    assert.equal(labelEl.textContent, "[OmniKit] 解锁编辑");
+  } finally {
+    globalThis.document = prevDocument;
+  }
+});

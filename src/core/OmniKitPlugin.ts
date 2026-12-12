@@ -12,6 +12,7 @@ import { imageCompressorRegistration } from "../features/image-compressor/regist
 import { titledLinkRegistration } from "../features/titled-link/registration.ts";
 import { documentDiffRegistration } from "../features/document-diff/registration.ts";
 import { childDocSorterRegistration } from "../features/child-doc-sorter/registration.ts";
+import { quickToolsRegistration } from "../features/quick-tools/registration.ts";
 import { createSettingsWindow } from "../ui/settings/mountSettings.ts";
 import { registerTopBar } from "../ui/topbar/registerTopBar.ts";
 import { registerDock, type DockHandle } from "../ui/dock/registerDock.ts";
@@ -21,7 +22,13 @@ import { setFrontendResolver } from "./host/Platform.ts";
 import "../styles/index.scss";
 
 /** @design Add one registration here; no changes to core schema or SettingsRoot.svelte. */
-const registrations = [imageCompressorRegistration, titledLinkRegistration, documentDiffRegistration, childDocSorterRegistration];
+const registrations = [
+  imageCompressorRegistration,
+  titledLinkRegistration,
+  documentDiffRegistration,
+  childDocSorterRegistration,
+  quickToolsRegistration,
+];
 
 /**
  * @design A `body--settings` instance mounts stores and Svelte `SettingsRoot` only;

@@ -23,6 +23,18 @@ export type MenuContext = HostMenuContext;
 
 export type MenuMatcher = (context: HostMenuContext) => boolean;
 
+export interface OmniMenuActionUpdate {
+  label?: string;
+  icon?: string;
+  disabled?: boolean;
+  checked?: boolean;
+}
+
+export interface OmniMenuActionHandle {
+  readonly isConnected: () => boolean;
+  update(patch: OmniMenuActionUpdate): void;
+}
+
 export interface OmniMenuActionItem {
   id: string;
   label: string;
@@ -31,6 +43,7 @@ export interface OmniMenuActionItem {
   disabled?: boolean;
   checked?: boolean;
   submenu?: never;
+  onMount?: (handle: OmniMenuActionHandle) => void;
   run?: () => void | Promise<void>;
 }
 
@@ -75,27 +88,31 @@ interface Entry {
   matcher?: MenuMatcher;
 }
 
-function createCheckboxBind(checked: boolean): (element: HTMLElement) => void {
-  return (element: HTMLElement) => {
-    element.classList?.add("omnikit-checkbox-menu-item");
-    element.setAttribute?.("role", "menuitemcheckbox");
-    element.setAttribute?.("aria-checked", String(checked));
-    if (
-      typeof document !== "undefined" &&
-      typeof document.createElement === "function" &&
-      typeof element.appendChild === "function"
-    ) {
-      const existing = typeof element.querySelector === "function"
-        ? element.querySelector(".omnikit-menu-checkbox")
-        : null;
-      if (!existing) {
-        const checkbox = document.createElement("span");
-        checkbox.className = "omnikit-menu-checkbox";
-        checkbox.setAttribute("aria-hidden", "true");
-        element.appendChild(checkbox);
-      }
+function applyCheckboxState(element: HTMLElement, checked: boolean): void {
+  element.classList?.add("omnikit-checkbox-menu-item");
+  element.setAttribute?.("role", "menuitemcheckbox");
+  element.setAttribute?.("aria-checked", String(checked));
+  if (
+    typeof document !== "undefined" &&
+    typeof document.createElement === "function" &&
+    typeof element.appendChild === "function"
+  ) {
+    const existing = typeof element.querySelector === "function"
+      ? element.querySelector(".omnikit-menu-checkbox")
+      : null;
+    if (!existing) {
+      const checkbox = document.createElement("span");
+      checkbox.className = "omnikit-menu-checkbox";
+      checkbox.setAttribute("aria-hidden", "true");
+      element.appendChild(checkbox);
     }
-  };
+  }
+}
+
+function stripOmniKitMenuPrefix(rawLabel: string): string {
+  return rawLabel.startsWith(OMNIKIT_MENU_PREFIX)
+    ? rawLabel.slice(OMNIKIT_MENU_PREFIX.length)
+    : rawLabel;
 }
 
 function isSubmenuItem(item: OmniMenuItem): item is OmniMenuSubmenuItem {
@@ -153,12 +170,11 @@ export class MenuRegistry {
     isTopLevel: boolean,
     idPrefix: string,
   ): HostMenuItemSpec | undefined {
-    const disabled = item.disabled === true;
-    const cleanLabel = item.label.startsWith(OMNIKIT_MENU_PREFIX)
-      ? item.label.slice(OMNIKIT_MENU_PREFIX.length)
-      : item.label;
+    let currentDisabled = item.disabled === true;
+    let currentCleanLabel = stripOmniKitMenuPrefix(item.label);
     const shouldPrefix = isTopLevel && location !== "topbar";
-    const label = shouldPrefix ? `${OMNIKIT_MENU_PREFIX}${cleanLabel}` : cleanLabel;
+    const formatLabel = (clean: string) => (shouldPrefix ? `${OMNIKIT_MENU_PREFIX}${clean}` : clean);
+    const label = formatLabel(currentCleanLabel);
     const fullId = `${idPrefix}-${item.id}`;
 
     if (isSubmenuItem(item)) {
@@ -173,35 +189,86 @@ export class MenuRegistry {
         label,
         icon: item.icon,
         iconHTML: item.iconHTML,
-        disabled,
+        disabled: currentDisabled,
         submenu: childItems,
       };
     }
 
-    const bind = item.checked === undefined ? undefined : createCheckboxBind(item.checked);
+    const bind = item.checked !== undefined || item.onMount !== undefined
+      ? (element: HTMLElement) => {
+        if (item.checked !== undefined) {
+          applyCheckboxState(element, item.checked);
+        }
+        if (item.onMount) {
+          const isElementAlive = () =>
+            entry.scope.active
+            && this.isFeatureRunning(entry.owner)
+            && (element as { isConnected?: boolean } | null | undefined)?.isConnected !== false;
+          const handle: OmniMenuActionHandle = {
+            isConnected: isElementAlive,
+            update: (patch: OmniMenuActionUpdate) => {
+              if (!isElementAlive()) return;
+              if (typeof patch.disabled === "boolean") {
+                currentDisabled = patch.disabled;
+                if (patch.disabled) {
+                  element.setAttribute?.("disabled", "disabled");
+                } else {
+                  element.removeAttribute?.("disabled");
+                }
+              }
+              if (typeof patch.label === "string") {
+                currentCleanLabel = stripOmniKitMenuPrefix(patch.label);
+                const labelEl = typeof element.querySelector === "function"
+                  ? element.querySelector(".b3-menu__label")
+                  : null;
+                if (labelEl) {
+                  labelEl.textContent = formatLabel(currentCleanLabel);
+                }
+              }
+              if (typeof patch.icon === "string") {
+                const useEl = typeof element.querySelector === "function"
+                  ? element.querySelector(".b3-menu__icon use")
+                  : null;
+                if (useEl) {
+                  useEl.setAttribute?.("xlink:href", `#${patch.icon}`);
+                }
+              }
+              if (typeof patch.checked === "boolean") {
+                applyCheckboxState(element, patch.checked);
+              }
+            },
+          };
+          try {
+            item.onMount(handle);
+          } catch (error) {
+            this.reportError(error);
+          }
+        }
+      }
+      : undefined;
     return {
       id: fullId,
       label,
       icon: item.icon,
       iconHTML: item.iconHTML,
-      disabled,
+      disabled: currentDisabled,
       ...(bind ? { bind } : {}),
       click: () => {
         this.logger?.debug("点击菜单项", {
           owner: entry.owner,
           location,
           itemId: item.id,
-          label: cleanLabel,
+          label: currentCleanLabel,
           active: entry.scope.active,
           running: this.isFeatureRunning(entry.owner),
-          disabled,
+          disabled: currentDisabled,
         });
         // @invariant An already-open menu may outlive the contribution.
         if (!entry.scope.active || !this.isFeatureRunning(entry.owner)) {
           this.notifyInactive?.();
           return;
         }
-        if (disabled || !item.run) return;
+        if (currentDisabled || !item.run) return;
         try {
           Promise.resolve(item.run()).catch(error => this.reportError(error));
         } catch (error) {

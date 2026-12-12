@@ -73,6 +73,7 @@ flowchart TD
         FeatTL["titled-link (详见 features/titled-link/DESIGN.md)"]
         FeatDiff["document-diff (详见 features/document-diff/DESIGN.md)"]
         FeatChildSort["child-doc-sorter (详见 features/child-doc-sorter/DESIGN.md)"]
+        FeatQuick["quick-tools (详见 features/quick-tools/DESIGN.md)"]
         FeatNext["其他扩展 Feature (独立业务逻辑与存储)"]
     end
 
@@ -93,6 +94,7 @@ flowchart TD
     FeatContract --> FeatTL
     FeatContract --> FeatDiff
     FeatContract --> FeatChildSort
+    FeatContract --> FeatQuick
     FeatContract --> FeatNext
 
     FeatContract --> CoreInfra
@@ -286,7 +288,7 @@ export interface FeatureContext {
 - **统一菜单路由与注册表 (`src/core/feedback/MenuRouter.ts`、`MenuRegistry.ts`)**：
   - `MenuRouter` 监听 `click-editortitleicon`（`doc-title`）、`open-menu-doctree`（`doc-tree`）、`open-menu-image`（`image`）、`open-menu-link`（`link`）、`click-blockicon`（`blockicon`）5 类宿主事件，提取标准化 `HostMenuContext`（在 `doc-tree` 中通过 `extractDocTreeDocumentIDs` 过滤纯笔记本根节点与关闭节点，保留普通文档节点及开启 `boxDocEnabled` 时的打开态笔记本文档节点）；
   - `MenuRegistry` 按 `location/owner/id` 管理各 Feature 在 `FeatureScope` 内注册的 `provider` 与可选 `matcher`；渲染与点击时双重核验 `scope.active && isFeatureRunning(owner)`（菜单展开期间若功能被停用，点击时触发 `menu.featureInactive` 轻量提示）；
-  - **上下文感知前缀、声明式子菜单与复选框**：`location === "topbar"` 自动剥离 `[OmniKit] ` 前缀，其余 5 类外部宿主上下文菜单仅在顶层菜单项自动补齐 `[OmniKit] ` 前缀；支持 `OmniMenuItem.submenu` 递归挂载子菜单（子菜单内条目不重复添加前缀，且叶子项点击统一执行活性校验）；当 `OmniMenuItem.checked !== undefined` 时，`MenuRegistry` 自动生成宿主 `bind` 回调注入 `role="menuitemcheckbox"`、`aria-checked`、`.omnikit-checkbox-menu-item` 与 `span.omnikit-menu-checkbox`。
+  - **上下文感知前缀、声明式子菜单、复选框与挂载后原地状态刷新**：`location === "topbar"` 自动剥离 `[OmniKit] ` 前缀，其余 5 类外部宿主上下文菜单仅在顶层菜单项自动补齐 `[OmniKit] ` 前缀；支持 `OmniMenuItem.submenu` 递归挂载子菜单（子菜单内条目不重复添加前缀，且叶子项点击统一执行活性校验）；当 `OmniMenuActionItem.checked !== undefined` 时，`MenuRegistry` 自动生成宿主 `bind` 回调注入 `role="menuitemcheckbox"`、`aria-checked`、`.omnikit-checkbox-menu-item` 与 `span.omnikit-menu-checkbox`；当声明 `OmniMenuActionItem.onMount(handle)` 时，`MenuRegistry` 在宿主 `bind(element)` 阶段向提供方暴露受作用域保护的 `OmniMenuActionHandle`（支持异步回填 `label`、`icon`、`disabled` 与 `checked`，自动遵循顶层前缀规则并同步宿主按钮 `disabled` 属性与点击门禁）。
 - **`UiFeedback` 与 `PluginStatusBar` (`src/core/feedback/UiFeedback.ts`、`PluginStatusBar.ts`)**：
   - `UiFeedback`：自动补齐 `[OmniKit] ` 通知前缀，实施 300ms 相同文案防抖，检查 `scope.active` 拦截已停用功能的迟到通知（含 `copyable` 异步剪贴板写入后复核），并通过 `isAbortError(error)` 静默忽略取消异常；
   - `PluginStatusBar`：仅在非移动端且非 `body--settings` 的主窗口挂载 `.omnikit-status-bar`，调用 `plugin.addStatusBar` 后核验 `result === this.element && this.element.isConnected === true`；通过 `tasks: Map<string, string>` 按最近更新顺序展示最新活跃任务单行文本，无任务时添加 `.fn__none` 隐藏。
@@ -303,7 +305,8 @@ SiYuan 工作区目录：data/storage/petal/siyuan-plugin-omnikit/
 ├── feature-titled-link-settings.json      <-- Feature 用户设置 (ID: titled-link)
 ├── feature-document-diff-settings.json    <-- Feature 用户设置 (ID: document-diff)
 ├── feature-child-doc-sorter-settings.json <-- Feature 用户设置 (ID: child-doc-sorter)
-└── feature-child-doc-sorter-rules.json    <-- Feature 业务数据 (自动整理块绑定规则，不受设置重置影响)
+├── feature-child-doc-sorter-rules.json    <-- Feature 业务数据 (自动整理块绑定规则，不受设置重置影响)
+└── feature-quick-tools-settings.json      <-- Feature 用户设置 (ID: quick-tools)
 ```
 
 | 存储分类 | 文件命名规则 | 包含内容 | 重置操作影响边界 |
@@ -321,6 +324,7 @@ SiYuan 工作区目录：data/storage/petal/siyuan-plugin-omnikit/
 - **自动标题链接 (`titled-link`)**：[PRD](features/titled-link/PRD.md) · [DESIGN](features/titled-link/DESIGN.md)
 - **差异文档比较 (`document-diff`)**：[PRD](features/document-diff/PRD.md) · [DESIGN](features/document-diff/DESIGN.md)
 - **子文档排序与归集 (`child-doc-sorter`)**：[PRD](features/child-doc-sorter/PRD.md) · [DESIGN](features/child-doc-sorter/DESIGN.md)
+- **快捷工具 (`quick-tools`)**：[PRD](features/quick-tools/PRD.md) · [DESIGN](features/quick-tools/DESIGN.md)
 
 ### 5.1 标准接入步骤
 1. **文档先行**：在 `docs/features/<feature-name>/` 下分别建立 `PRD.md`（产品需求与验收边界，须经用户确认）与 `DESIGN.md`（模块拆分、接口时序、数据结构与容错细节），并在 [CORE-PRD.md](CORE-PRD.md) 第 7 节补充索引；
