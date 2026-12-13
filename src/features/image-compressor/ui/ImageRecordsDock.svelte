@@ -530,7 +530,7 @@
     </div>
     <button
       type="button"
-      class="b3-button b3-button--outline image-records__refresh-btn"
+      class="b3-button b3-button--outline omnikit-btn-primary-soft image-records__refresh-btn"
       disabled={busy || loading}
       onclick={() => refresh()}
       title={t("image.records.refresh")}
@@ -603,7 +603,7 @@
     padding: 8px 12px;
     background: linear-gradient(135deg, color-mix(in srgb, var(--b3-theme-primary) 8%, transparent) 0%, color-mix(in srgb, var(--b3-theme-primary) 2%, transparent) 100%);
     border: 1px solid color-mix(in srgb, var(--b3-theme-primary) 15%, transparent);
-    border-radius: 8px;
+    border-radius: var(--b3-border-radius, 6px);
     box-sizing: border-box;
   }
   .image-records__hero-icon-wrapper {
@@ -612,8 +612,8 @@
     justify-content: center;
     width: 32px;
     height: 32px;
-    border-radius: 6px;
-    background: color-mix(in srgb, var(--b3-theme-primary) 12%, transparent);
+    border-radius: var(--b3-border-radius, 6px);
+    background: var(--b3-theme-primary-lightest, color-mix(in srgb, var(--b3-theme-primary) 12%, transparent));
     color: var(--b3-theme-primary);
     flex-shrink: 0;
   }
@@ -668,9 +668,10 @@
   .image-records__refresh-btn {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: 5px;
+    min-height: 28px;
     font-size: 12px;
-    padding: 3px 8px;
+    padding: 4px 12px;
   }
   .image-records__banner {
     padding: 8px 12px;

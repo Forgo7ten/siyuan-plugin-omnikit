@@ -334,7 +334,7 @@
           aria-label={t("settings.searchDocuments")} />
         <input class="b3-text-field" bind:value={rootID} placeholder={t("settings.documentID")}
           aria-label={t("settings.documentID")} />
-        <button type="button" class="b3-button b3-button--outline" disabled={busy || globalSaving || readOnly || conflict}
+        <button type="button" class="b3-button b3-button--outline omnikit-btn-primary-soft document-add-btn" disabled={busy || globalSaving || readOnly || conflict}
           onclick={addDocument}>{t("settings.add")}</button>
       </div>
       <div class="document-list">
@@ -342,7 +342,7 @@
           {@const displayTitle = resolvedHPaths[id] || id}
           <div class="document-row">
             <span><strong>{displayTitle}</strong><small>{id}</small></span>
-            <button type="button" class="b3-button b3-button--text" disabled={busy || globalSaving || readOnly || conflict}
+            <button type="button" class="b3-button b3-button--cancel omnikit-btn-danger-hover document-remove-btn" disabled={busy || globalSaving || readOnly || conflict}
               onclick={() => delete draft.auto.pageAllowlist[id]}
               aria-label={`${t("settings.remove")} ${displayTitle}`}>{t("settings.remove")}</button>
           </div>
@@ -368,7 +368,7 @@
 <style>
   .omnikit-image-settings { color: var(--b3-theme-on-background); max-width: 940px; margin: auto; }
   fieldset { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; gap: 16px; }
-  .setting-card { border: 1px solid var(--b3-border-color); border-radius: 8px; padding: 16px 20px; }
+  .setting-card { border: 1px solid var(--b3-border-color); border-radius: var(--b3-border-radius, 6px); padding: 16px 20px; }
   header { margin-bottom: 8px; } h3 { font-size: 15px; margin: 0 0 6px; }
   p, small, .footnote { color: var(--b3-theme-on-surface); line-height: 1.6; }
   p { margin: 4px 0; } small { display: block; font-size: 12px; margin-top: 4px; }
@@ -379,18 +379,22 @@
   output { min-width: 40px; text-align: right; font-variant-numeric: tabular-nums; }
   .number-control { display: flex; align-items: center; gap: 8px; }
   .number-control input { width: 104px; }
-  .notice { background: var(--b3-theme-surface); border-radius: 6px; padding: 12px; margin: 8px 0 16px; line-height: 1.6; }
-  .notice--error { border-inline-start: 3px solid var(--b3-theme-error); }
+  .notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; background: color-mix(in srgb, var(--b3-theme-on-surface) 4%, var(--b3-theme-surface)); border: 1px solid var(--b3-border-color); border-radius: var(--b3-border-radius, 6px); padding: 10px 12px; margin: 8px 0 16px; line-height: 1.5; font-size: 12.5px; }
+  .notice .b3-button { min-height: 28px; padding: 3px 12px; font-size: 12px; }
+  .notice--error { border-inline-start: 3px solid var(--b3-theme-error); color: var(--b3-card-error-color, var(--b3-theme-error)); background: var(--b3-card-error-background); }
   .smart-hint { margin-top: 6px; padding: 6px 10px; border-radius: 4px; background: var(--b3-theme-surface); }
   .smart-hint--unsupported { color: var(--b3-theme-error); border-inline-start: 3px solid var(--b3-theme-error); }
   .smart-hint--mobile { color: var(--b3-theme-on-surface); border-inline-start: 3px solid var(--b3-theme-primary); }
   .warning { color: var(--b3-theme-error); }
   .capabilities { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-bottom: 16px; color: var(--b3-theme-on-surface); font-size: 12px; }
-  .document-controls { display: flex; flex-wrap: wrap; gap: 8px; }
+  .document-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .document-controls input { flex: 1 1 180px; min-width: 0; }
+  .document-add-btn { min-height: 30px; padding: 4px 14px; font-size: 12.5px; flex-shrink: 0; }
   .document-list { max-height: 240px; overflow: auto; margin-top: 12px; }
   .document-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; }
-  .document-row span { min-width: 0; } .document-row strong { display: block; overflow: hidden; text-overflow: ellipsis; }
+  .document-row + .document-row { border-top: 1px solid color-mix(in srgb, var(--b3-border-color) 75%, transparent); }
+  .document-row span { min-width: 0; } .document-row strong { display: block; font-size: 13.5px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
+  .document-remove-btn { min-height: 28px; padding: 3px 10px; font-size: 12px; flex-shrink: 0; }
 
   @media (max-width: 620px) {
     .setting-card { padding: 12px; } .setting-row { gap: 12px; }

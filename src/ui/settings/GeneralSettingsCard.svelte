@@ -105,7 +105,7 @@
   .feature-card {
     background: var(--b3-theme-surface);
     border: 1px solid var(--b3-border-color);
-    border-radius: 10px;
+    border-radius: var(--b3-border-radius-b, 10px);
     padding: 1.25rem 1.5rem;
     box-shadow: 0 1px 4px color-mix(in srgb, var(--b3-theme-on-background) 6%, transparent);
     transition: border-color 0.2s ease, box-shadow 0.2s ease;
@@ -150,7 +150,26 @@
     align-items: center;
     justify-content: space-between;
     gap: 1rem;
-    padding: 0.5rem 0;
+    padding: 0.7rem 0;
+
+    &:first-child {
+      padding-top: 0.25rem;
+    }
+
+    &:last-of-type {
+      padding-bottom: 0.25rem;
+    }
+  }
+
+  .setting-row + .setting-row {
+    border-top: 1px solid color-mix(in srgb, var(--b3-border-color) 75%, transparent);
+  }
+
+  .setting-row [data-omnikit-field="user-agent"] {
+    flex: 0 1 24rem;
+    min-width: 12rem;
+    max-width: 100%;
+    font-size: 0.84rem;
   }
 
   .setting-info {
@@ -171,12 +190,19 @@
 
   .recovery-box {
     margin-bottom: 1rem;
-    padding: 0.75rem;
-    border-radius: 6px;
-    background: color-mix(in srgb, var(--b3-theme-error) 12%, transparent);
+    padding: 0.75rem 0.9rem;
+    border-radius: var(--b3-border-radius, 6px);
+    background: var(--b3-card-error-background);
     display: flex;
     flex-direction: column;
     gap: 0.5rem;
+
+    .b3-button {
+      align-self: flex-start;
+      min-height: 30px;
+      padding: 4px 12px;
+      font-size: 12px;
+    }
   }
 
   .notice {
@@ -186,17 +212,23 @@
     justify-content: space-between;
     gap: 0.75rem;
     background: var(--b3-theme-surface-lighter, var(--b3-theme-surface));
-    border-radius: 6px;
-    padding: 0.75rem 1rem;
+    border-radius: var(--b3-border-radius, 6px);
+    padding: 0.65rem 0.9rem;
     margin-top: 0.75rem;
     line-height: 1.5;
-    font-size: 0.85rem;
+    font-size: 0.84rem;
+
+    .b3-button {
+      min-height: 28px;
+      padding: 3px 12px;
+      font-size: 12px;
+    }
   }
 
   .notice--error {
     border-inline-start: 3px solid var(--b3-theme-error);
-    color: var(--b3-theme-error);
-    background: color-mix(in srgb, var(--b3-theme-error) 10%, transparent);
+    color: var(--b3-card-error-color, var(--b3-theme-error));
+    background: var(--b3-card-error-background);
   }
 
   .omnikit-error {

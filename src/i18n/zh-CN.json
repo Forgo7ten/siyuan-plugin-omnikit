@@ -380,6 +380,7 @@
   "linkHealth.scope.notebook": "指定笔记本",
   "linkHealth.scope.workspace": "全部已打开笔记本",
   "linkHealth.scope.selectNotebook": "选择笔记本",
+  "linkHealth.scope.targetDocLabel": "目标文档：",
   "linkHealth.action.startScan": "开始检查",
   "linkHealth.action.rescan": "重新检查",
   "linkHealth.action.jump": "跳转",

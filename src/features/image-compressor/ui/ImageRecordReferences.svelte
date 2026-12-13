@@ -65,7 +65,7 @@
             </button>
             <button
               type="button"
-              class="b3-button b3-button--outline image-records__action-btn"
+              class="b3-button b3-button--outline omnikit-btn-subtle image-records__action-btn"
               disabled={busy}
               onclick={() => onApplyOccurrenceAction(record, mode, [item])}
             >
@@ -96,7 +96,7 @@
             </button>
             <button
               type="button"
-              class="b3-button b3-button--outline image-records__action-btn"
+              class="b3-button b3-button--outline omnikit-btn-subtle image-records__action-btn"
               disabled={busy}
               onclick={() => onApplyOccurrenceAction(record, mode, [item])}
             >
@@ -135,7 +135,7 @@
     <div class="image-records__batch-actions">
       <button
         type="button"
-        class="b3-button"
+        class="b3-button b3-button--outline omnikit-btn-primary-soft"
         disabled={busy || !occurrences.length}
         onclick={() => onApplyOccurrenceAction(record, mode, occurrences)}
       >
@@ -214,7 +214,7 @@
     transition: background 0.15s ease, color 0.15s ease;
   }
   .image-records__jump-btn:hover {
-    background: var(--b3-theme-surface-lighter);
+    background: var(--b3-list-hover);
     color: var(--b3-theme-primary);
   }
   .image-records__jump-icon {
@@ -229,8 +229,9 @@
   }
   .image-records__action-btn {
     flex-shrink: 0;
-    font-size: 11px;
-    padding: 2px 8px;
+    min-height: 25px;
+    font-size: 11.5px;
+    padding: 2px 9px;
   }
   .image-records__batch-actions {
     display: flex;
@@ -238,8 +239,9 @@
     margin-top: 6px;
   }
   .image-records__batch-actions button {
-    font-size: 11px;
-    padding: 3px 10px;
+    min-height: 27px;
+    font-size: 11.5px;
+    padding: 3px 12px;
   }
   .image-records__empty-refs {
     margin: 4px 0 0 0;

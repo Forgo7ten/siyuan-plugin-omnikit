@@ -220,7 +220,7 @@
       {#if missingRuleIDs.length > 0}
         <button
           type="button"
-          class="b3-button b3-button--cancel"
+          class="b3-button b3-button--cancel omnikit-btn-danger-hover"
           disabled={controlsDisabled}
           onclick={pruneMissingRules}
         >
@@ -229,7 +229,7 @@
       {/if}
       <button
         type="button"
-        class="b3-button b3-button--outline"
+        class="b3-button b3-button--outline omnikit-btn-subtle"
         disabled={controlsDisabled}
         onclick={() => refreshStatuses(rules, { forceReloadAll: true })}
       >
@@ -272,7 +272,7 @@
           </div>
           <button
             type="button"
-            class="b3-button b3-button--cancel"
+            class="b3-button b3-button--cancel omnikit-btn-danger-hover"
             disabled={controlsDisabled}
             onclick={() => removeRule(rule.blockID)}
           >
@@ -299,33 +299,57 @@
     justify-content: space-between;
     gap: 12px;
     flex-wrap: wrap;
+
+    strong {
+      font-size: 0.92rem;
+      font-weight: 500;
+      color: var(--b3-theme-on-background);
+    }
+
+    .b3-label__text {
+      margin-top: 3px;
+      font-size: 0.8rem;
+      line-height: 1.45;
+      color: var(--b3-theme-on-surface-light);
+    }
   }
 
   .rules-actions {
     display: flex;
     align-items: center;
     gap: 8px;
+
+    .b3-button {
+      min-height: 28px;
+      padding: 3px 12px;
+      font-size: 12px;
+    }
   }
 
   .notice {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding: 8px 10px;
+    padding: 8px 12px;
     border: 1px solid var(--b3-border-color);
-    border-radius: 4px;
-    background: var(--b3-theme-surface);
+    border-radius: var(--b3-border-radius, 6px);
+    background: color-mix(in srgb, var(--b3-theme-on-surface) 4%, var(--b3-theme-surface));
+    font-size: 12.5px;
   }
 
   .notice--error {
-    color: var(--b3-theme-error);
+    color: var(--b3-card-error-color, var(--b3-theme-error));
+    border-inline-start: 3px solid var(--b3-theme-error);
+    background: var(--b3-card-error-background);
   }
 
   .empty-rules {
-    padding: 8px 10px;
+    padding: 10px 12px;
     border: 1px dashed var(--b3-border-color);
-    border-radius: 4px;
+    border-radius: var(--b3-border-radius, 6px);
+    font-size: 0.82rem;
   }
 
   .rules-list {
@@ -341,10 +365,17 @@
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    padding: 6px 10px;
+    padding: 7px 11px;
     border: 1px solid var(--b3-border-color);
-    border-radius: 6px;
+    border-radius: var(--b3-border-radius, 6px);
     background: var(--b3-theme-background);
+
+    .b3-button {
+      min-height: 27px;
+      padding: 3px 10px;
+      font-size: 12px;
+      flex-shrink: 0;
+    }
   }
 
   .rule-missing {

@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { dockViewState } from "../../src/ui/dock/registerDock.ts";
 
 test("one active feature view renders directly and none shows guidance", () => {
@@ -162,4 +163,11 @@ test("registerDock activate reveals desktop and mobile host docks and selects ta
     globalThis.document = prevDocument;
     setFrontendResolver(undefined);
   }
+});
+
+test("omnikit-dock-view prevents flex shrinking so settings button never overlaps overflowing records", async () => {
+  const scss = await readFile(new URL("../../src/styles/index.scss", import.meta.url), "utf8");
+  const viewBlock = scss.match(/\.omnikit-dock-view\s*\{([^}]*)\}/);
+  assert.ok(viewBlock, "expected .omnikit-dock-view rule in src/styles/index.scss");
+  assert.match(viewBlock[1], /flex:\s*1\s+0\s+auto\s*;/);
 });

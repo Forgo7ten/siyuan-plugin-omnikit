@@ -380,6 +380,7 @@
   "linkHealth.scope.notebook": "Specific notebook",
   "linkHealth.scope.workspace": "All open notebooks",
   "linkHealth.scope.selectNotebook": "Select notebook",
+  "linkHealth.scope.targetDocLabel": "Target:",
   "linkHealth.action.startScan": "Start check",
   "linkHealth.action.rescan": "Rescan",
   "linkHealth.action.jump": "Jump",

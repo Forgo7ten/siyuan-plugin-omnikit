@@ -125,7 +125,7 @@
       </button>
     </div>
   {:else if runtimePhase !== "enabled" && runtimePhase !== "unsupported" && runtimePhase !== "configured"}
-    <p class="hint">{t("settings.featureDisabledNote")}</p>
+    <div class="notice">{t("settings.disabledButEditable")}</div>
   {/if}
 
   {#if conflict}
@@ -137,7 +137,7 @@
         disabled={busy || globalSaving}
         onclick={() => adopt(store.snapshot())}
       >
-        {t("settings.reload")}
+        {t("settings.discardReload")}
       </button>
     </div>
   {/if}
@@ -168,7 +168,7 @@
 <style>
   .omnikit-link-health-settings {
     display: grid;
-    gap: 12px;
+    gap: 10px;
   }
   .notice {
     display: flex;
@@ -176,17 +176,26 @@
     gap: 8px;
     align-items: center;
     justify-content: space-between;
-    padding: 10px 12px;
-    border-radius: 6px;
-    background: var(--b3-theme-surface);
+    padding: 8px 12px;
+    border-radius: var(--b3-border-radius, 6px);
+    border: 1px solid var(--b3-border-color);
+    background: color-mix(in srgb, var(--b3-theme-on-surface) 4%, var(--b3-theme-surface));
+    font-size: 12.5px;
+    color: var(--b3-theme-on-surface-light);
+  }
+  .notice .b3-button {
+    min-height: 28px;
+    padding: 3px 12px;
+    font-size: 12px;
   }
   .notice--error {
-    border: 1px solid var(--b3-theme-error);
+    color: var(--b3-card-error-color, var(--b3-theme-error));
+    border-inline-start: 3px solid var(--b3-theme-error);
+    background: var(--b3-card-error-background);
   }
-  .hint,
   .status {
     margin: 0;
-    font-size: 12px;
+    font-size: 12.5px;
     color: var(--b3-theme-on-surface);
   }
   .status--error {
@@ -194,20 +203,23 @@
   }
   .setting-row {
     display: flex;
-    gap: 12px;
+    gap: 16px;
     align-items: center;
     justify-content: space-between;
-    padding: 8px 0;
+    padding: 6px 0;
   }
   .setting-row__text {
     display: grid;
-    gap: 2px;
+    gap: 3px;
   }
   .setting-row__title {
+    font-size: 0.92rem;
     font-weight: 500;
+    color: var(--b3-theme-on-background);
   }
   .setting-row small {
-    color: var(--b3-theme-on-surface);
-    opacity: 0.78;
+    font-size: 0.8rem;
+    line-height: 1.45;
+    color: var(--b3-theme-on-surface-light);
   }
 </style>

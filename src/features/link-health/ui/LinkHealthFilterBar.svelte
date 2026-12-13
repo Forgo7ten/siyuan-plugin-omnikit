@@ -71,7 +71,7 @@
 <div class="link-health__toolbar">
   <button
     type="button"
-    class="b3-button b3-button--outline link-health__tool-btn"
+    class="b3-button b3-button--outline omnikit-btn-primary-soft link-health__tool-btn"
     disabled={busy || convertibleCount === 0}
     onclick={onUnlinkAll}
   >
@@ -79,7 +79,7 @@
   </button>
   <button
     type="button"
-    class="b3-button b3-button--outline link-health__tool-btn"
+    class="b3-button b3-button--outline omnikit-btn-subtle link-health__tool-btn"
     disabled={busy || filteredCount === 0}
     onclick={onCopyReport}
   >
@@ -94,16 +94,28 @@
     gap: 6px;
   }
   .link-health__pill {
+    appearance: none;
+    font-family: inherit;
     border: 1px solid var(--b3-border-color);
     background: var(--b3-theme-surface);
     color: var(--b3-theme-on-surface);
     border-radius: 999px;
-    padding: 2px 9px;
+    padding: 3px 10px;
     font-size: 11.5px;
+    line-height: 1.35;
     cursor: pointer;
+    transition: var(--b3-transition, all 0.16s cubic-bezier(0, 0, 0.2, 1));
+  }
+  .link-health__pill:hover:not(.link-health__pill--active) {
+    background: var(--b3-list-hover);
+    color: var(--b3-theme-on-background);
+  }
+  .link-health__pill:focus-visible {
+    outline: 2px solid var(--b3-theme-primary-light, var(--b3-theme-primary));
+    outline-offset: -1px;
   }
   .link-health__pill--active {
-    background: color-mix(in srgb, var(--b3-theme-primary) 14%, transparent);
+    background: var(--b3-theme-primary-lightest, color-mix(in srgb, var(--b3-theme-primary) 14%, transparent));
     border-color: var(--b3-theme-primary);
     color: var(--b3-theme-primary);
     font-weight: 600;
@@ -115,7 +127,8 @@
   }
   .link-health__tool-btn {
     flex: 1 1 auto;
+    min-height: 28px;
     font-size: 12px;
-    padding: 3px 8px;
+    padding: 4px 10px;
   }
 </style>

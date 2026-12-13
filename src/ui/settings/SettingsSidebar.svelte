@@ -147,18 +147,19 @@
     justify-content: space-between;
     width: 100%;
     padding: 0.5rem 0.75rem;
-    border-radius: 8px;
+    border-radius: var(--b3-border-radius, 6px);
     background: transparent;
     border: none;
     color: var(--b3-theme-on-surface);
     font-size: 0.88rem;
     cursor: pointer;
     text-align: left;
-    transition: all 0.18s cubic-bezier(0.4, 0, 0.2, 1);
+    transition: var(--b3-transition, all 0.18s cubic-bezier(0.4, 0, 0.2, 1));
     box-sizing: border-box;
 
-    &:hover {
-      background: var(--b3-theme-surface-lighter);
+    &:hover:not(.active) {
+      background: var(--b3-list-hover);
+      color: var(--b3-theme-on-background);
     }
 
     &.active {

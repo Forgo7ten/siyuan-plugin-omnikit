@@ -62,7 +62,7 @@
   </div>
   <button
     type="button"
-    class="b3-button b3-button--outline link-health__scan-btn"
+    class="b3-button b3-button--outline omnikit-btn-primary-soft link-health__scan-btn"
     disabled={scanning || converting}
     onclick={onScan}
   >
@@ -100,7 +100,12 @@
     </select>
   {:else if selectedScope === "document" && lockedDocumentTitle}
     <div class="link-health__doc-target" title={lockedDocumentTitle}>
-      {lockedDocumentTitle}
+      <svg class="link-health__doc-target-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+        <polyline points="14 2 14 8 20 8"/>
+      </svg>
+      <span class="link-health__doc-target-label">{t("linkHealth.scope.targetDocLabel")}</span>
+      <span class="link-health__doc-target-name">{lockedDocumentTitle}</span>
     </div>
   {/if}
 </div>
@@ -131,7 +136,7 @@
       color-mix(in srgb, var(--b3-theme-primary) 2%, transparent) 100%
     );
     border: 1px solid color-mix(in srgb, var(--b3-theme-primary) 15%, transparent);
-    border-radius: 8px;
+    border-radius: var(--b3-border-radius, 6px);
     box-sizing: border-box;
   }
   .link-health__hero-icon {
@@ -140,8 +145,8 @@
     justify-content: center;
     width: 32px;
     height: 32px;
-    border-radius: 6px;
-    background: color-mix(in srgb, var(--b3-theme-primary) 12%, transparent);
+    border-radius: var(--b3-border-radius, 6px);
+    background: var(--b3-theme-primary-lightest, color-mix(in srgb, var(--b3-theme-primary) 12%, transparent));
     color: var(--b3-theme-primary);
     flex-shrink: 0;
   }
@@ -196,9 +201,10 @@
   .link-health__scan-btn {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    gap: 5px;
+    min-height: 28px;
     font-size: 12px;
-    padding: 3px 10px;
+    padding: 4px 12px;
   }
   .link-health__controls {
     display: grid;
@@ -206,21 +212,42 @@
   }
   .link-health__select {
     width: 100%;
+    field-sizing: fixed;
     font-size: 12px;
   }
   .link-health__doc-target {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
     font-size: 12px;
-    padding: 4px 8px;
-    border-radius: 4px;
+    padding: 5px 9px;
+    border-radius: var(--b3-border-radius, 6px);
     background: var(--b3-theme-surface);
+    border: 1px solid var(--b3-border-color);
     color: var(--b3-theme-on-surface);
+  }
+  .link-health__doc-target-icon {
+    flex-shrink: 0;
+    color: var(--b3-theme-primary);
+    opacity: 0.85;
+  }
+  .link-health__doc-target-label {
+    flex-shrink: 0;
+    font-size: 11px;
+    opacity: 0.7;
+  }
+  .link-health__doc-target-name {
+    min-width: 0;
+    font-weight: 500;
+    color: var(--b3-theme-on-background);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
   .link-health__notice {
     padding: 7px 10px;
-    border-radius: 6px;
+    border-radius: var(--b3-border-radius, 6px);
     background: var(--b3-theme-surface);
     border-left: 3px solid var(--b3-theme-primary);
     font-size: 11.5px;
@@ -229,14 +256,16 @@
   }
   .link-health__banner {
     padding: 8px 10px;
-    border-radius: 6px;
-    background: var(--b3-theme-surface-lighter);
+    border-radius: var(--b3-border-radius, 6px);
+    background: var(--b3-theme-surface);
+    border: 1px solid var(--b3-border-color);
     font-size: 12px;
     color: var(--b3-theme-on-surface);
   }
   .link-health__banner--error {
-    color: var(--b3-theme-error);
-    border: 1px solid color-mix(in srgb, var(--b3-theme-error) 40%, transparent);
+    color: var(--b3-card-error-color, var(--b3-theme-error));
+    background: var(--b3-card-error-background);
+    border-color: color-mix(in srgb, var(--b3-theme-error) 40%, transparent);
   }
   .link-health__spinner {
     display: inline-block;

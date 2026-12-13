@@ -147,7 +147,7 @@
   .feature-card {
     background: var(--b3-theme-surface);
     border: 1px solid var(--b3-border-color);
-    border-radius: 10px;
+    border-radius: var(--b3-border-radius-b, 10px);
     padding: 1.25rem 1.5rem;
     box-shadow: 0 1px 4px color-mix(in srgb, var(--b3-theme-on-background) 6%, transparent);
     transition: border-color 0.2s ease, box-shadow 0.2s ease;
@@ -251,12 +251,19 @@
 
   .runtime-error-box {
     margin-bottom: 1rem;
-    padding: 0.75rem;
-    border-radius: 6px;
-    background: color-mix(in srgb, var(--b3-theme-error) 12%, transparent);
+    padding: 0.75rem 0.9rem;
+    border-radius: var(--b3-border-radius, 6px);
+    background: var(--b3-card-error-background);
     display: flex;
     flex-direction: column;
     gap: 0.5rem;
+
+    .b3-button {
+      align-self: flex-start;
+      min-height: 30px;
+      padding: 4px 12px;
+      font-size: 12px;
+    }
   }
 
   .omnikit-error {

@@ -144,7 +144,9 @@
     <div class="image-records__actions">
       <button
         type="button"
-        class="b3-button b3-button--outline"
+        class="b3-button b3-button--outline image-records__lookup-btn"
+        class:omnikit-btn-subtle={expandedMode !== "compressed"}
+        class:omnikit-btn-primary-soft={expandedMode === "compressed"}
         disabled={busy || (!isRemote && origStatus !== "present")}
         onclick={() => onLocateRestoreOccurrences(record)}
       >
@@ -154,7 +156,9 @@
       </button>
       <button
         type="button"
-        class="b3-button b3-button--outline"
+        class="b3-button b3-button--outline image-records__lookup-btn"
+        class:omnikit-btn-subtle={expandedMode !== "original"}
+        class:omnikit-btn-primary-soft={expandedMode === "original"}
         disabled={busy}
         onclick={() => onToggleOriginalReferences(record)}
       >
@@ -164,7 +168,7 @@
       </button>
       <button
         type="button"
-        class="b3-button b3-button--cancel"
+        class="b3-button b3-button--cancel omnikit-btn-danger-hover image-records__remove-btn"
         disabled={busy}
         onclick={() => onRemoveRecord(record)}
       >
@@ -194,9 +198,8 @@
     gap: 10px;
     padding: 12px;
     background: var(--b3-theme-surface);
-    border: 1px solid var(--b3-theme-surface-lighter);
-    border-radius: 8px;
-    box-shadow: 0 1px 3px color-mix(in srgb, var(--b3-theme-on-background) 6%, transparent);
+    border: 1px solid var(--b3-border-color);
+    border-radius: var(--b3-border-radius, 6px);
   }
   .image-records__card-preview {
     display: flex;
@@ -330,8 +333,15 @@
     gap: 6px;
     margin-top: 4px;
   }
-  .image-records__actions button {
-    font-size: 11px;
-    padding: 3px 8px;
+  .image-records__lookup-btn {
+    flex: 1 1 auto;
+    min-height: 27px;
+    font-size: 11.5px;
+    padding: 3px 9px;
+  }
+  .image-records__remove-btn {
+    min-height: 27px;
+    font-size: 11.5px;
+    padding: 3px 10px;
   }
 </style>

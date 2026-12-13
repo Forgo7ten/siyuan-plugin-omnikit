@@ -1,6 +1,11 @@
 .omnikit-dock {
-  padding: 12px;
-  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  height: 100%;
+  padding: 10px 12px max(12px, var(--mobile-bottom-bar-safe-area, 0px));
+  overflow-x: hidden;
+  overflow-y: auto;
 }
 
 .omnikit-dock p {
@@ -8,29 +13,178 @@
   color: var(--b3-theme-on-surface);
 }
 
-.omnikit-dock-tabs {
+.omnikit-heading {
   display: flex;
-  gap: 4px;
-  border-bottom: 1px solid var(--b3-theme-surface-lighter);
-  margin-bottom: 10px;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--b3-theme-on-surface);
+  opacity: 0.68;
+  margin: 0 0 8px;
+  flex-shrink: 0;
 }
 
-.omnikit-dock-tabs button[aria-selected="true"] {
-  border-bottom: 2px solid var(--b3-theme-primary);
+.omnikit-dock-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  margin-bottom: 12px;
+  border-radius: calc(var(--b3-border-radius, 6px) + 2px);
+  background: var(--b3-theme-surface);
+  box-shadow: inset 0 0 0 1px var(--b3-border-color);
+  box-sizing: border-box;
+  flex-shrink: 0;
+}
+
+.omnikit-dock-tab {
+  flex: 1 1 0;
+  min-width: 0;
+  appearance: none;
+  border: 0;
+  border-radius: var(--b3-border-radius, 6px);
+  padding: 5px 10px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--b3-theme-on-surface);
+  background: transparent;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: var(--b3-transition, all 0.18s cubic-bezier(0, 0, 0.2, 1));
+
+  &:hover:not([aria-selected="true"]) {
+    color: var(--b3-theme-on-background);
+    background: var(--b3-list-hover);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--b3-theme-primary-light, var(--b3-theme-primary));
+    outline-offset: -2px;
+  }
+
+  &[aria-selected="true"] {
+    background: var(--b3-theme-background);
+    color: var(--b3-theme-primary);
+    font-weight: 600;
+    box-shadow: var(
+      --b3-point-shadow,
+      0 1px 3px color-mix(in srgb, var(--b3-theme-on-background) 12%, transparent)
+    );
+  }
 }
 
 .omnikit-dock-view {
+  flex: 1 0 auto;
   min-height: 80px;
 }
 
 .omnikit-dock-empty {
+  flex: 1 0 auto;
   padding: 16px 0;
 }
 
-.omnikit-heading {
-  font-size: 16px;
-  font-weight: 600;
-  margin-bottom: 8px;
+.omnikit-dock-settings-btn.b3-button {
+  margin-top: 12px;
+  width: 100%;
+  min-height: 29px;
+  font-size: 12px;
+  padding: 4px 12px;
+  flex-shrink: 0;
+  background-color: transparent;
+  color: var(--b3-theme-on-surface);
+  box-shadow: inset 0 0 0 1px var(--b3-border-color);
+
+  &:hover:not(:disabled),
+  &:focus-visible:not(:disabled) {
+    color: var(--b3-theme-on-background);
+    background-color: var(--b3-list-hover);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--b3-theme-on-surface) 28%, var(--b3-border-color));
+  }
+
+  &:active:not(:disabled) {
+    background-color: var(--b3-list-icon-hover, var(--b3-list-hover));
+  }
+}
+
+.omnikit-settings-root,
+.omnikit-dock {
+  .b3-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    border-radius: var(--b3-border-radius, 6px);
+    font-weight: 500;
+    transition: var(--b3-transition, all 0.18s cubic-bezier(0, 0, 0.2, 1));
+  }
+
+  .b3-text-field,
+  .b3-select {
+    min-height: 28px;
+    border-radius: var(--b3-border-radius, 6px);
+  }
+
+  .b3-button.omnikit-btn-primary-soft {
+    background-color: var(--b3-theme-primary-lightest);
+    color: var(--b3-theme-primary);
+    box-shadow: inset 0 0 0 0.6px color-mix(in srgb, var(--b3-theme-primary) 42%, transparent);
+
+    &:hover:not(:disabled),
+    &:focus-visible:not(:disabled) {
+      background-color: var(--b3-theme-primary);
+      color: var(--b3-theme-on-primary);
+      box-shadow: var(--b3-button-shadow);
+    }
+
+    &:active:not(:disabled) {
+      background-color: var(--b3-theme-primary);
+      color: var(--b3-theme-on-primary);
+      box-shadow: var(--b3-button-active-shadow);
+    }
+  }
+
+  .b3-button.omnikit-btn-subtle {
+    background-color: transparent;
+    color: var(--b3-theme-on-surface);
+    box-shadow: inset 0 0 0 1px var(--b3-border-color);
+
+    &:hover:not(:disabled),
+    &:focus-visible:not(:disabled) {
+      color: var(--b3-theme-on-background);
+      background-color: var(--b3-list-hover);
+      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--b3-theme-on-surface) 28%, var(--b3-border-color));
+    }
+
+    &:active:not(:disabled) {
+      background-color: var(--b3-list-icon-hover, var(--b3-list-hover));
+      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--b3-theme-on-surface) 32%, var(--b3-border-color));
+    }
+  }
+
+  .b3-button.omnikit-btn-danger-hover {
+    background-color: transparent;
+    color: var(--b3-theme-on-surface);
+    box-shadow: inset 0 0 0 1px var(--b3-border-color);
+
+    &:hover:not(:disabled),
+    &:focus-visible:not(:disabled) {
+      color: var(--b3-card-error-color, var(--b3-theme-error));
+      background-color: var(--b3-card-error-background);
+      box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--b3-theme-error) 55%, transparent);
+    }
+
+    &:active:not(:disabled) {
+      background-color: var(--b3-card-error-background);
+      box-shadow: inset 0 0 0 1px var(--b3-theme-error);
+    }
+  }
 }
 
 .omnikit-error {

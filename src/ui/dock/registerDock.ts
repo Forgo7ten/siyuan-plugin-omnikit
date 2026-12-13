@@ -69,7 +69,11 @@ export function registerDock(plugin: Plugin, options: RegisterDockOptions): Dock
     emptyHint = el("p", "omnikit-dock-empty", options.t("dock.empty"));
     element.append(heading, tabsHost, viewHost, emptyHint);
     if (options.openSettings) {
-      settingsBtn = button(options.t("dock.openSettings"), options.openSettings);
+      settingsBtn = button(
+        options.t("dock.openSettings"),
+        options.openSettings,
+        "b3-button b3-button--outline omnikit-dock-settings-btn",
+      );
       element.append(settingsBtn);
     }
   };
@@ -113,10 +117,14 @@ export function registerDock(plugin: Plugin, options: RegisterDockOptions): Dock
       if (tabsSignature !== lastTabsSignature) {
         const tabs: HTMLButtonElement[] = [];
         for (const view of views) {
-          const tab = button(view.title, () => {
-            selectedID = view.id;
-            render();
-          });
+          const tab = button(
+            view.title,
+            () => {
+              selectedID = view.id;
+              render();
+            },
+            "omnikit-dock-tab",
+          );
           tab.setAttribute("role", "tab");
           tab.setAttribute("aria-selected", String(view.id === selectedID));
           tabs.push(tab);

@@ -158,7 +158,7 @@
     border: 1px solid transparent;
 
     &:hover:not(:disabled) {
-      background: var(--b3-theme-surface-lighter);
+      background: var(--b3-list-hover);
       color: var(--b3-theme-on-background);
     }
 

@@ -146,11 +146,17 @@
 </div>
 
 <style lang="scss">
-  .omnikit-titled-link-settings, fieldset { display: grid; gap: 0.75rem; }
-  fieldset { border: 0; margin: 0; padding: 0; }
-  .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-  .setting-row > span:first-child { display: grid; gap: 0.2rem; }
-  small { color: var(--b3-theme-on-surface-light); }
-  .notice { color: var(--b3-theme-on-surface-light); }
-  .notice--error, .warning { color: var(--b3-theme-error); }
+  .omnikit-titled-link-settings { display: grid; gap: 0.65rem; }
+  fieldset { border: 0; margin: 0; padding: 0; display: grid; }
+  .setting-row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.65rem 0; }
+  .setting-row:first-child { padding-top: 0.25rem; }
+  .setting-row:last-child { padding-bottom: 0.25rem; }
+  .setting-row + .setting-row { border-top: 1px solid color-mix(in srgb, var(--b3-border-color) 75%, transparent); }
+  .setting-row > span:first-child { display: grid; gap: 0.22rem; min-width: 0; }
+  .setting-row strong { font-size: 0.92rem; font-weight: 500; color: var(--b3-theme-on-background); }
+  small { font-size: 0.8rem; line-height: 1.45; color: var(--b3-theme-on-surface-light); }
+  .notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 8px 12px; border-radius: var(--b3-border-radius, 6px); border: 1px solid var(--b3-border-color); background: color-mix(in srgb, var(--b3-theme-on-surface) 4%, var(--b3-theme-surface)); font-size: 12.5px; color: var(--b3-theme-on-surface-light); margin: 0; }
+  .notice .b3-button { min-height: 28px; padding: 3px 12px; font-size: 12px; }
+  .notice--error { border-inline-start: 3px solid var(--b3-theme-error); background: var(--b3-card-error-background); color: var(--b3-card-error-color, var(--b3-theme-error)); }
+  .warning { color: var(--b3-theme-error); }
 </style>
