@@ -28,7 +28,7 @@
 
 # Overview
 
-**OmniKit** is a modular toolkit plugin for [SiYuan Note](https://b3log.org/siyuan/) providing automatic hyperlink titles, image compression, remote image localization, side-by-side document diff comparison, child document sorting & organization, and quick menu utilities such as batch document edit locking. Each module operates independently and can be toggled on or off in the settings panel.
+**OmniKit** is a modular toolkit plugin for [SiYuan Note](https://b3log.org/siyuan/) providing automatic hyperlink titles, image compression, remote image localization, side-by-side document diff comparison, child document sorting & organization, broken reference health checks, and quick menu utilities such as batch document edit locking. Each module operates independently and can be toggled on or off in the settings panel.
 
 ---
 
@@ -86,6 +86,13 @@ Collects lightweight, zero-config menu utilities that can be individually enable
 
 - **Batch Lock/Unlock Document Editing**: Select one or multiple documents (`Ctrl` / `Shift`) in the document tree and open the context menu to batch lock or unlock editing via `[OmniKit] Lock Editing` / `[OmniKit] Unlock Editing` (with padlock icon and checkbox indicator: shows `Lock Editing` when any selected document is unlocked, and `Unlock Editing` only when all selected documents are locked), automatically verifying post-write kernel state and syncing open editor tabs in real time.
 
+## 6. Link Health
+
+Scans internal references across the current document, a specific notebook, or all open notebooks to locate broken targets and safely unwrap broken inline links into plain text.
+
+- **Three Scopes & Zero Code-Block False Positives**: Switch between **Current document**, **Specific notebook**, and **All open notebooks** in the OmniKit Dock (or launch directly from the top-bar **Check broken references** action and document title / single-document tree `[OmniKit] Check broken references in document` menu). Detects broken inline block references (`((id 'anchor'))`), missing or malformed `siyuan://` links, broken query embeds, and broken database cell references using authoritative kernel existence checks (`/api/block/checkBlocksExist`) and live block DOM parsing (excluding code blocks and inline code, while supporting unlocked encrypted notebooks in document and notebook scopes).
+- **Jump Navigation, Safe Plain-Text Conversion & Markdown Reports**: Click any item to jump to and highlight its source block; convert broken inline block references and `siyuan://` links individually or in batch into plain text while preserving anchor text and combined inline formatting marks (with native `Ctrl+Z` undo in active editors), or copy a document-grouped Markdown inspection report.
+
 ---
 
 # Usage & Settings
@@ -98,7 +105,8 @@ Collects lightweight, zero-config menu utilities that can be individually enable
    - **Titled Link**: fetch link titles on paste, sync hover title attribute (`data-title`), and fallback to hostname on fetch failure (title truncation is fixed at 80 graphemes);
    - **Document Diff**: enable synchronized scrolling by default for new comparison sessions (desktop layouts only);
    - **Child Document Sorter**: placement of unreferenced child documents (bottom or top), same-notebook-only move restriction, automatic switching to custom sort mode (`sortMode = 6`), and management of active auto-sort bindings;
-   - **Quick Tools**: individual enable/disable toggles for lightweight utilities (including `Batch Lock/Unlock Document Editing`).
+   - **Quick Tools**: individual enable/disable toggles for lightweight utilities (including `Batch Lock/Unlock Document Editing`);
+   - **Link Health**: default scan scope when opening the Dock or triggering from the top-bar menu (All open notebooks / Current document / Specific notebook).
 
 ---
 

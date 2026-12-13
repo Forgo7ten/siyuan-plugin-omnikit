@@ -148,6 +148,20 @@ test("resolveProtyleRunner extracts runner with updateTransactionElement includi
   assert.equal(resolveProtyleRunner(null), null);
   assert.equal(resolveProtyleRunner({}), null);
   assert.equal(resolveProtyleRunner({ updateTransactionElement: "not-a-function" }), null);
+
+  // 6. Preserves or forwards updateBatchTransaction
+  const batchCalls = [];
+  const fullInstance = {
+    tag: "full",
+    updateTransactionElement() {},
+    updateBatchTransaction(els, cb) {
+      batchCalls.push({ self: this.tag, count: els.length, hasCb: typeof cb === "function" });
+    },
+  };
+  const resolvedFull = resolveProtyleRunner({ getInstance: () => fullInstance });
+  assert.equal(resolvedFull, fullInstance);
+  resolvedFull.updateBatchTransaction([], () => {});
+  assert.deepEqual(batchCalls, [{ self: "full", count: 0, hasCb: true }]);
 });
 
 test("listEditorsSafe handles missing, throwing, and non-array getters without breaking callers", () => {

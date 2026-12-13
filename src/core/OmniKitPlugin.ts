@@ -14,6 +14,7 @@ import { titledLinkRegistration } from "../features/titled-link/registration.ts"
 import { documentDiffRegistration } from "../features/document-diff/registration.ts";
 import { childDocSorterRegistration } from "../features/child-doc-sorter/registration.ts";
 import { quickToolsRegistration } from "../features/quick-tools/registration.ts";
+import { linkHealthRegistration } from "../features/link-health/registration.ts";
 import { createSettingsWindow } from "../ui/settings/mountSettings.ts";
 import { registerTopBar } from "../ui/topbar/registerTopBar.ts";
 import { registerDock, type DockHandle } from "../ui/dock/registerDock.ts";
@@ -29,6 +30,7 @@ const registrations = [
   documentDiffRegistration,
   childDocSorterRegistration,
   quickToolsRegistration,
+  linkHealthRegistration,
 ];
 
 export const FEATURE_REGISTRATIONS: readonly FeatureRegistration<any>[] = registrations;
@@ -131,6 +133,7 @@ export class OmniKitPlugin extends Plugin {
       logger: this.logger,
       feedback,
       statusBar: this.statusBar,
+      activateDockView: viewId => this.dock?.activate(viewId) ?? false,
     };
     const manager = new FeatureManager(this.catalog, featureContext);
     this.manager = manager;

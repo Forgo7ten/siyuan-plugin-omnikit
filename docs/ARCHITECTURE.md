@@ -74,6 +74,7 @@ flowchart TD
         FeatDiff["document-diff (详见 features/document-diff/DESIGN.md)"]
         FeatChildSort["child-doc-sorter (详见 features/child-doc-sorter/DESIGN.md)"]
         FeatQuick["quick-tools (详见 features/quick-tools/DESIGN.md)"]
+        FeatLinkHealth["link-health (详见 features/link-health/DESIGN.md)"]
         FeatNext["其他扩展 Feature (独立业务逻辑与存储)"]
     end
 
@@ -95,6 +96,7 @@ flowchart TD
     FeatContract --> FeatDiff
     FeatContract --> FeatChildSort
     FeatContract --> FeatQuick
+    FeatContract --> FeatLinkHealth
     FeatContract --> FeatNext
 
     FeatContract --> CoreInfra
@@ -152,7 +154,7 @@ stateDiagram-v2
   - 继承思源官方 `Plugin`，维护并导出顶层 `FEATURE_REGISTRATIONS`（`registrations`）列表；
   - **发布服务运行隔离 (`isPublishService()`)**：当运行在思源发布服务（`window.siyuan.isPublish === true`）时，`openSetting()` 与 `onDataChanged()` 立即短路返回；若 `settingsInstance` 为真或没有任何注册特性在当前发布会话具备运行条件（`defaultEnabled === true && isFeatureEnvironmentSupported(registration)`），`initialize()` 直接返回，不注册图标、不读取私有配置文件，也不挂载任何宿主入口；若至少有一个特性可在当前发布会话运行，则注册图标并以内存默认配置完成 `SettingsManager.load()`（零 `/api/file/getFile` 请求），不创建 `createSettingsWindow` 与 `PluginStatusBar`，安装 `MenuRouter`，仅在存在可在当前发布会话运行且提供 `dockView` 的特性时以 `openSettings: undefined` 注册无设置按钮的 `registerDock`，并在 `onLayoutReady()` 中以 `openSettings: undefined` 注册无设置入口的 `registerTopBar`（点击时若渲染项数为 `0` 则调用 `menu.close()` 复位 `#commonMenu` 状态并不展开空菜单）；
   - **独立设置窗口隔离 (`body--settings`)**：通过 `document.body.classList.contains("body--settings")` 识别独立设置窗口。在设置窗口中仅初始化 `SettingsManager` 与 `createSettingsWindow`（`onload()` 阶段不自动弹窗，由 `openSetting()` 等待 `ready` 后打开）；不实例化 `FeatureManager`（`manager === undefined`），受当前平台支持且配置为启用的特性其 `runtimePhase` 派生为 `"configured"`（显示「已配置启用（运行状态请看主窗口）」），不挂载 Dock、`MenuRouter`、`PluginStatusBar` 或任何 Feature 运行时；
-  - **主窗口启动与卸载**：在主工作区窗口中初始化 `Platform`（注入 `getFrontend`）、`Logger`、`SettingsManager`，并行加载 `omnikit-core.json` 与各 Feature 配置；实例化并向 `FeatureCatalog` 注册各 Feature（同步对齐 `registration.allowInPublish` 元数据），创建 `UiFeedback`、`MenuRegistry`、`PluginStatusBar`、`FeatureManager`、设置窗口、`MenuRouter` 与 `registerDock`（返回 `{ refresh, dispose }`），再调用 `manager.initialize()` 依次激活已启用且环境兼容的功能；`onLayoutReady()` 等待 `ready` 后挂载 `PluginStatusBar` 与 `registerTopBar`；`onunload()` 标记 `unloading = true`，销毁状态栏与订阅，先调用 `manager.freezeAll()` 同步废止所有 `FeatureScope`，再销毁 `MenuRouter`、关闭设置弹窗并调用 `manager.disposeAll()` 按逆序执行各 Feature 的 `deactivate()`，最后在 `finally` 中调用 `dock.dispose()` 清理侧边栏组件实例；
+  - **主窗口启动与卸载**：在主工作区窗口中初始化 `Platform`（注入 `getFrontend`）、`Logger`、`SettingsManager`，并行加载 `omnikit-core.json` 与各 Feature 配置；实例化并向 `FeatureCatalog` 注册各 Feature（同步对齐 `registration.allowInPublish` 元数据），创建 `UiFeedback`、`MenuRegistry`、`PluginStatusBar`、`FeatureManager`、设置窗口、`MenuRouter` 与 `registerDock`（返回 `{ refresh, activate, dispose }`），再调用 `manager.initialize()` 依次激活已启用且环境兼容的功能；`onLayoutReady()` 等待 `ready` 后挂载 `PluginStatusBar` 与 `registerTopBar`；`onunload()` 标记 `unloading = true`，销毁状态栏与订阅，先调用 `manager.freezeAll()` 同步废止所有 `FeatureScope`，再销毁 `MenuRouter`、关闭设置弹窗并调用 `manager.disposeAll()` 按逆序执行各 Feature 的 `deactivate()`，最后在 `finally` 中调用 `dock.dispose()` 清理侧边栏组件实例；
   - **外部数据同步 (`onDataChanged`)**：先等待 `ready` 完成（发布服务环境下直接返回）且全程不回写文件。主窗口依次执行：① 遍历 `registrations` 调用可选 `reloadData(this)` 重载已初始化的业务数据存储；② 调用 `settingsManager.reloadAfterExternalChange()` 重读配置；③ 若 `"core"` 发生变更则调用 `manager.reconcileFromLoadedSettings()` 协调启停，对发生变更的 Feature 调用 `manager.notifySettingsChanged(id)`；④ 调用 `dock.refresh()` 刷新侧边栏视图。独立设置窗口仅执行 `settingsManager.reloadAfterExternalChange()` 驱动界面更新与冲突提示。
 
 ### 3.2 `FeatureCatalog`、`FeatureRegistration` 与 `FeatureManager`
@@ -235,6 +237,7 @@ export interface FeatureContext {
   feedback: UiFeedback;
   statusBar?: PluginStatusBar;
   scope?: FeatureScope;
+  activateDockView?: (viewId: string) => boolean;
 }
 ```
 
@@ -283,8 +286,9 @@ export interface FeatureContext {
 
 ### 3.6 统一 UI 容器与反馈服务 (`src/ui/` & `src/core/feedback/`)
 - **统一侧边栏容器 (`src/ui/dock/registerDock.ts`)**：
-  - 仅注册 1 个思源侧边栏槽位（`type: "omnikit-dock"`，`position: "RightBottom"`），返回 `{ refresh, dispose }` 句柄；
+  - 仅注册 1 个思源侧边栏槽位（`type: "omnikit-dock"`，`position: "RightBottom"`），返回 `{ refresh, activate, dispose }` 句柄；
   - `views()` 动态筛选 `manager.isRunning(id)` 且通过 `filterSupportedDockViews`（基于 `isFeatureEnvironmentSupported`）的特性视图；`dockViewState` 控制多视图显示 Tab 栏、单视图隐藏 Tab 栏独占、零视图显示 `dock.empty` 空状态指引；`RegisterDockOptions.openSettings` 为可选回调，工作区环境下渲染底部「打开设置」按钮，传入 `undefined`（发布服务环境）时不创建设置按钮；
+  - `activate(viewId): boolean` 支持由 `FeatureContext.activateDockView` 程序化切换至目标 `viewId` 标签页并展开宿主侧边栏面板（宿主侧边栏存在并成功展开时返回 `true`，在 `desktop-window` 独立文档小窗等无侧边栏容器的宿主窗口中返回 `false`；桌面布局端按宿主注册键 `${plugin.name}${options.type}` 定位所属 `leftDock` / `rightDock` / `bottomDock` 并调用 `toggleModel(dockType, true, false)` 与浮动 `showDock()`；移动端收起另一侧抽屉，在 `.side-mask` 存在时移除 `fn__none` 并按 `++window.siyuan.zIndex` 依次提升 `.side-mask` 与目标 `.side-panel` 层级，展开所属 `.side-panel` 并派发标签激活事件）；
   - 缓存当前挂载的 `mountedID`、`mountedComponent` 与 `lastTabsSignature`，同一视图保持激活时复用 Svelte 5 实例，切换或停用时调用 `unmount`；宿主 Dock `update()` 触发时派发 `window` `"omnikit-dock-tab-activated"` 事件通知活动视图刷新；`dispose()` 在插件卸载时幂等卸载已挂载视图，并在移动端调用 `plugin.removeDock` 清理宿主侧栏注册项。
 - **统一设置面板与草稿协议 (`src/ui/settings/SettingsRoot.svelte`、`SettingsSidebar.svelte`、`GeneralSettingsCard.svelte`、`FeatureSettingsCard.svelte`、`SettingsSaveBar.svelte`、`mountSettings.ts`、`DraftParticipant.ts`)**：
   - `createSettingsWindow` 使用思源 `Dialog`（`860px × 600px`）挂载 `SettingsRoot.svelte`；`close()` 在调用 `dialog.destroy()` 前先清空实例引用，防止思源异步 `destroyCallback` 误清理新实例；
@@ -315,7 +319,8 @@ SiYuan 工作区目录：data/storage/petal/siyuan-plugin-omnikit/
 ├── feature-document-diff-settings.json    <-- Feature 用户设置 (ID: document-diff)
 ├── feature-child-doc-sorter-settings.json <-- Feature 用户设置 (ID: child-doc-sorter)
 ├── feature-child-doc-sorter-rules.json    <-- Feature 业务数据 (自动整理块绑定规则，不受设置重置影响)
-└── feature-quick-tools-settings.json      <-- Feature 用户设置 (ID: quick-tools)
+├── feature-quick-tools-settings.json      <-- Feature 用户设置 (ID: quick-tools)
+└── feature-link-health-settings.json      <-- Feature 用户设置 (ID: link-health)
 ```
 
 | 存储分类 | 文件命名规则 | 包含内容 | 重置操作影响边界 |
@@ -334,6 +339,7 @@ SiYuan 工作区目录：data/storage/petal/siyuan-plugin-omnikit/
 - **差异文档比较 (`document-diff`)**：[PRD](features/document-diff/PRD.md) · [DESIGN](features/document-diff/DESIGN.md)
 - **子文档排序与归集 (`child-doc-sorter`)**：[PRD](features/child-doc-sorter/PRD.md) · [DESIGN](features/child-doc-sorter/DESIGN.md)
 - **快捷工具 (`quick-tools`)**：[PRD](features/quick-tools/PRD.md) · [DESIGN](features/quick-tools/DESIGN.md)
+- **引用健康检查 (`link-health`)**：[PRD](features/link-health/PRD.md) · [DESIGN](features/link-health/DESIGN.md)
 
 ### 5.1 标准接入步骤
 1. **文档先行**：在 `docs/features/<feature-name>/` 下分别建立 `PRD.md`（产品需求与验收边界，须经用户确认）与 `DESIGN.md`（模块拆分、接口时序、数据结构与容错细节），并在 [CORE-PRD.md](CORE-PRD.md) 第 7 节补充索引；

@@ -25,6 +25,7 @@ export interface RegisterDockOptions {
 
 export interface DockHandle {
   refresh: () => void;
+  activate: (viewId: string) => boolean;
   dispose: () => void;
 }
 
@@ -163,6 +164,50 @@ export function registerDock(plugin: Plugin, options: RegisterDockOptions): Dock
     }
   };
 
+  const dockType = `${plugin.name ?? ""}${options.type}`;
+
+  const revealHostDock = (): boolean => {
+    if (isMobileFrontend()) {
+      const doc = globalThis.document;
+      const tabElement = doc?.querySelector?.(`[data-type="sidebar-${dockType}-tab"]`) as HTMLElement | null;
+      const sidePanel = tabElement?.closest?.(".side-panel") as HTMLElement | null;
+      if (!tabElement || !sidePanel || tabElement.classList?.contains("fn__none")) return false;
+      doc?.querySelectorAll?.<HTMLElement>("#sidebar, #sidebarRight").forEach(item => {
+        if (item !== sidePanel) item.style.transform = "";
+      });
+      const sideMask = doc?.querySelector?.<HTMLElement>(".side-mask");
+      if (sideMask) {
+        sideMask.classList?.remove?.("fn__none");
+        sideMask.style.opacity = "1";
+        const siyuan = (globalThis as { window?: { siyuan?: { zIndex?: number } } }).window?.siyuan;
+        if (typeof siyuan?.zIndex === "number") {
+          sideMask.style.zIndex = String(++siyuan.zIndex);
+          sidePanel.style.zIndex = String(++siyuan.zIndex);
+        }
+      }
+      sidePanel.style.transform = "translateX(0px)";
+      if (typeof CustomEvent === "function") {
+        sidePanel.firstElementChild?.dispatchEvent?.(new CustomEvent("click", { detail: dockType }));
+      }
+      return true;
+    }
+
+    const layout = (
+      globalThis as { window?: { siyuan?: { layout?: Record<string, any> } } }
+    ).window?.siyuan?.layout;
+    if (!layout) return false;
+    for (const hostDock of [layout.leftDock, layout.rightDock, layout.bottomDock]) {
+      if (hostDock?.data?.[dockType]) {
+        hostDock.toggleModel?.(dockType, true, false);
+        if (hostDock.isFloating?.()) {
+          hostDock.showDock?.();
+        }
+        return true;
+      }
+    }
+    return false;
+  };
+
   plugin.addDock({
     config: { position: "RightBottom", size: { width: 320, height: 0 }, icon: options.icon, title: options.title },
     type: options.type,
@@ -172,13 +217,21 @@ export function registerDock(plugin: Plugin, options: RegisterDockOptions): Dock
       render();
     },
     update: () => {
-      window.dispatchEvent(new CustomEvent("omnikit-dock-tab-activated"));
+      if (typeof CustomEvent === "function" && typeof window !== "undefined") {
+        window.dispatchEvent(new CustomEvent("omnikit-dock-tab-activated"));
+      }
     },
     destroy: cleanup,
   });
 
   return {
     refresh: render,
+    activate: (viewId: string) => {
+      selectedID = viewId;
+      const revealed = revealHostDock();
+      render();
+      return revealed;
+    },
     dispose: () => {
       cleanup();
       if (isMobileFrontend()) {

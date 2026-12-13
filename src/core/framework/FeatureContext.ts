@@ -27,4 +27,5 @@ export interface FeatureContext {
   feedback: UiFeedback;
   statusBar?: PluginStatusBar;
   scope?: FeatureScope;
+  activateDockView?: (viewId: string) => boolean;
 }

@@ -59,3 +59,107 @@ test("registerDock returns refresh/dispose handle and calls removeDock only on m
     setFrontendResolver(undefined);
   }
 });
+
+test("registerDock activate reveals desktop and mobile host docks and selects target view", async () => {
+  const { registerDock } = await import("../../src/ui/dock/registerDock.ts");
+  const { setFrontendResolver } = await import("../../src/core/host/Platform.ts");
+
+  const prevWindow = globalThis.window;
+  const prevDocument = globalThis.document;
+  const toggled = [];
+  let shownFloating = 0;
+  const mobileDispatched = [];
+
+  try {
+    setFrontendResolver(() => "desktop");
+    globalThis.window = {
+      siyuan: {
+        layout: {
+          rightDock: {
+            data: { "siyuan-plugin-omnikitomnikit-dock": true },
+            toggleModel(type, show, close) {
+              toggled.push({ type, show, close });
+            },
+            isFloating: () => true,
+            showDock() {
+              shownFloating += 1;
+            },
+          },
+        },
+      },
+    };
+    const mockPlugin = {
+      name: "siyuan-plugin-omnikit",
+      addDock() {},
+      removeDock() {},
+    };
+    const handle = registerDock(mockPlugin, {
+      type: "omnikit-dock",
+      icon: "iconOmnikitMenu",
+      title: "OmniKit",
+      context: {},
+      views: () => [],
+      t: k => k,
+    });
+    assert.equal(handle.activate("link-health"), true);
+    assert.deepEqual(toggled, [
+      { type: "siyuan-plugin-omnikitomnikit-dock", show: true, close: false },
+    ]);
+    assert.equal(shownFloating, 1);
+
+    // desktop-window pop-out window has no leftDock/rightDock/bottomDock -> returns false
+    setFrontendResolver(() => "desktop-window");
+    globalThis.window = { siyuan: { layout: { centerLayout: {} } } };
+    assert.equal(handle.activate("link-health"), false);
+
+    setFrontendResolver(() => "mobile");
+    globalThis.window = { siyuan: { zIndex: 20 } };
+    const maskClasses = new Set(["side-mask", "fn__none"]);
+    const sideMask = {
+      classList: {
+        remove: cls => maskClasses.delete(cls),
+        contains: cls => maskClasses.has(cls),
+      },
+      style: { zIndex: "", opacity: "" },
+    };
+    const leftSidebar = { style: { transform: "translateX(0px)", zIndex: "" } };
+    const rightSidebar = {
+      style: { transform: "", zIndex: "" },
+      firstElementChild: {
+        dispatchEvent(ev) {
+          mobileDispatched.push(ev.detail);
+        },
+      },
+    };
+    const tabEl = {
+      classList: { contains: () => false },
+      closest: sel => (sel === ".side-panel" ? rightSidebar : null),
+    };
+    globalThis.document = {
+      querySelector(sel) {
+        if (sel === '[data-type="sidebar-siyuan-plugin-omnikitomnikit-dock-tab"]') return tabEl;
+        if (sel === ".side-mask") return sideMask;
+        return null;
+      },
+      querySelectorAll(sel) {
+        return sel === "#sidebar, #sidebarRight" ? [leftSidebar, rightSidebar] : [];
+      },
+    };
+    assert.equal(handle.activate("link-health"), true);
+    assert.equal(leftSidebar.style.transform, "");
+    assert.equal(rightSidebar.style.transform, "translateX(0px)");
+    assert.equal(sideMask.classList.contains("fn__none"), false);
+    assert.equal(sideMask.style.opacity, "1");
+    assert.equal(sideMask.style.zIndex, "21");
+    assert.equal(rightSidebar.style.zIndex, "22");
+    assert.deepEqual(mobileDispatched, ["siyuan-plugin-omnikitomnikit-dock"]);
+
+    // Mobile without matching .side-panel returns false
+    globalThis.document = { querySelector: () => null, querySelectorAll: () => [] };
+    assert.equal(handle.activate("link-health"), false);
+  } finally {
+    globalThis.window = prevWindow;
+    globalThis.document = prevDocument;
+    setFrontendResolver(undefined);
+  }
+});

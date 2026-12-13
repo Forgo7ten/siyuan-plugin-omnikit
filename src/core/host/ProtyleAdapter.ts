@@ -6,6 +6,7 @@ import { isInsideProtectedContainer } from "./dom.ts";
 
 export interface ProtyleRunner {
   updateTransactionElement(element: Element, oldHTML: string): void | Promise<void>;
+  updateBatchTransaction?: (nodeElements: Element[], cb: (e: HTMLElement) => void) => void;
   flushPendingTransactions?: () => Promise<void>;
 }
 
@@ -88,7 +89,25 @@ export function resolveProtyleRunner(context: unknown): ProtyleRunner | null {
     candidates.push(inner, typeof inner.getInstance === "function" ? inner.getInstance() : undefined);
   }
   for (const c of candidates) {
-    if (c && typeof (c as ProtyleRunner).updateTransactionElement === "function") return c as ProtyleRunner;
+    if (c && typeof (c as ProtyleRunner).updateTransactionElement === "function") {
+      if (typeof (c as ProtyleRunner).updateBatchTransaction === "function") {
+        return c as ProtyleRunner;
+      }
+      const batchOwner = candidates.find(
+        item => item && typeof (item as ProtyleRunner).updateBatchTransaction === "function",
+      ) as ProtyleRunner | undefined;
+      if (batchOwner?.updateBatchTransaction) {
+        return {
+          updateTransactionElement: (c as ProtyleRunner).updateTransactionElement.bind(c),
+          updateBatchTransaction: batchOwner.updateBatchTransaction.bind(batchOwner),
+          flushPendingTransactions:
+            typeof (c as ProtyleRunner).flushPendingTransactions === "function"
+              ? (c as ProtyleRunner).flushPendingTransactions!.bind(c)
+              : undefined,
+        };
+      }
+      return c as ProtyleRunner;
+    }
   }
   return null;
 }
