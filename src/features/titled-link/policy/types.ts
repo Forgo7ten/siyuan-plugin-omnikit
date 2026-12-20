@@ -1,4 +1,6 @@
 export const DEFAULT_MAX_TITLE_LENGTH = 80;
+export const MIN_MAX_TITLE_LENGTH = 0;
+export const MAX_MAX_TITLE_LENGTH = 500;
 
 export type LinkActionResult =
   | "updated"
@@ -17,6 +19,7 @@ export interface TitledLinkConfig {
   };
   replaceTitle: boolean;
   fallbackToHostname: boolean;
+  maxTitleLength: number;
 }
 
 export interface TitledLinkProtyle {
@@ -61,6 +64,7 @@ export type TitleFetchResult =
       readonly status: "success";
       readonly url: string;
       readonly title: string;
+      readonly rawTitle?: string;
       readonly source: TitleFetchSource;
       readonly fallback: boolean;
     }

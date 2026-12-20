@@ -15,19 +15,23 @@ test("titled-link settings use the isolated file and documented defaults", () =>
     auto: { enabled: true },
     replaceTitle: false,
     fallbackToHostname: true,
+    maxTitleLength: 80,
   });
   assert.deepEqual(titledLinkSettingsCodec.parse(titledLinkSettingsCodec.defaults()), defaultTitledLinkConfig());
 });
 
-test("titled-link settings parse a complete valid configuration and ignore legacy maxTitleLength", () => {
-  const config = {
+test("titled-link settings parse valid maxTitleLength and fill default 80 when omitted", () => {
+  const base = {
     schemaVersion: 1,
     auto: { enabled: false },
     replaceTitle: true,
     fallbackToHostname: false,
   };
-  assert.deepEqual(parseTitledLinkConfig(config), config);
-  assert.deepEqual(parseTitledLinkConfig({ ...config, maxTitleLength: 42 }), config);
+  assert.deepEqual(parseTitledLinkConfig(base), { ...base, maxTitleLength: 80 });
+  assert.deepEqual(parseTitledLinkConfig({ ...base, maxTitleLength: 0 }), { ...base, maxTitleLength: 0 });
+  assert.deepEqual(parseTitledLinkConfig({ ...base, maxTitleLength: 1 }), { ...base, maxTitleLength: 1 });
+  assert.deepEqual(parseTitledLinkConfig({ ...base, maxTitleLength: 42 }), { ...base, maxTitleLength: 42 });
+  assert.deepEqual(parseTitledLinkConfig({ ...base, maxTitleLength: 500 }), { ...base, maxTitleLength: 500 });
 });
 
 test("titled-link settings reject invalid or incomplete values", () => {
@@ -35,6 +39,12 @@ test("titled-link settings reject invalid or incomplete values", () => {
   assert.throws(() => parseTitledLinkConfig({ ...defaultTitledLinkConfig(), auto: {} }));
   assert.throws(() => parseTitledLinkConfig({ ...defaultTitledLinkConfig(), replaceTitle: "yes" }));
   assert.throws(() => parseTitledLinkConfig({ ...defaultTitledLinkConfig(), fallbackToHostname: null }));
+  assert.throws(() => parseTitledLinkConfig({ ...defaultTitledLinkConfig(), maxTitleLength: -1 }));
+  assert.throws(() => parseTitledLinkConfig({ ...defaultTitledLinkConfig(), maxTitleLength: 501 }));
+  assert.throws(() => parseTitledLinkConfig({ ...defaultTitledLinkConfig(), maxTitleLength: 12.5 }));
+  assert.throws(() => parseTitledLinkConfig({ ...defaultTitledLinkConfig(), maxTitleLength: "80" }));
+  assert.throws(() => parseTitledLinkConfig({ ...defaultTitledLinkConfig(), maxTitleLength: null }));
+  assert.throws(() => parseTitledLinkConfig({ ...defaultTitledLinkConfig(), maxTitleLength: Number.NaN }));
 });
 
 test("resolveAutoPasteHelp formats runtime SiYuan language labels when available and falls back otherwise", () => {

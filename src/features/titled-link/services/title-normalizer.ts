@@ -52,8 +52,7 @@ export function truncateGraphemes(value: string, maxLength: number): string {
   if (!Number.isInteger(maxLength) || maxLength <= 0) return value;
   const graphemes = segmentGraphemes(value);
   if (graphemes.length <= maxLength) return value;
-  if (maxLength <= 3) return graphemes.slice(0, maxLength).join("");
-  return `${graphemes.slice(0, maxLength - 3).join("")}...`;
+  return `${graphemes.slice(0, maxLength).join("")}...`;
 }
 
 function segmentGraphemes(value: string): string[] {

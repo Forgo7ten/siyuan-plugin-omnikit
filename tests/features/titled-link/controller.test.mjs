@@ -622,7 +622,7 @@ test("manual request during IME wait supersedes queued batch write inside write 
   }
 });
 
-test("truncates static file names and hostname fallback at fixed limit 80, skips cache for both, and strips control chars", async () => {
+test("truncates static file names and hostname fallback using configured maxTitleLength, skips cache for both, and strips control chars", async () => {
   assert.equal(DEFAULT_MAX_TITLE_LENGTH, 80);
 
   // 1. Static file name > 80 graphemes with replaceTitle: true and manual cache skip
@@ -636,7 +636,7 @@ test("truncates static file names and hostname fallback at fixed limit 80, skips
     const scope = new FeatureScope();
     const controller = new TitledLinkController({
       settings: {
-        getFeature: () => ({ auto: { enabled: true }, replaceTitle: true, fallbackToHostname: true }),
+        getFeature: () => ({ auto: { enabled: true }, replaceTitle: true, fallbackToHostname: true, maxTitleLength: 80 }),
         getUserAgent: () => "UA",
       },
       logger: { warn() {}, debug() {} },
@@ -650,14 +650,13 @@ test("truncates static file names and hostname fallback at fixed limit 80, skips
     });
 
     assert.equal(await controller.runManual(link, protyle), "updated");
-    assert.equal(link.textContent.length, 80);
-    assert.equal(link.textContent, `${"a".repeat(77)}...`);
-    assert.equal(link.getAttribute("data-title"), `${"a".repeat(77)}...`);
+    assert.equal(link.textContent, `${"a".repeat(80)}...`);
+    assert.equal(link.getAttribute("data-title"), `${"a".repeat(80)}...`);
     assert.equal(cache.size, 0);
     scope.dispose();
   }
 
-  // 2. Hostname fallback truncated at fixed length 80 and not cached
+  // 2. Hostname fallback truncated at configured maxTitleLength (80) and not cached
   {
     const url = `https://${"domainpart".repeat(9)}.com/page`;
     const link = new BatchLink(url, url);
@@ -667,7 +666,7 @@ test("truncates static file names and hostname fallback at fixed limit 80, skips
     const scope = new FeatureScope();
     const controller = new TitledLinkController({
       settings: {
-        getFeature: () => ({ auto: { enabled: true }, replaceTitle: false, fallbackToHostname: true }),
+        getFeature: () => ({ auto: { enabled: true }, replaceTitle: false, fallbackToHostname: true, maxTitleLength: 80 }),
         getUserAgent: () => "UA",
       },
       logger: { warn() {}, debug() {} },
@@ -681,8 +680,7 @@ test("truncates static file names and hostname fallback at fixed limit 80, skips
     });
 
     assert.equal(await controller.runManual(link, protyle), "updated");
-    assert.equal(link.textContent.length, 80);
-    assert.equal(link.textContent, `${"domainpart".repeat(7)}domainp...`);
+    assert.equal(link.textContent, `${"domainpart".repeat(8)}...`);
     assert.equal(cache.size, 0);
     scope.dispose();
   }
@@ -696,7 +694,7 @@ test("truncates static file names and hostname fallback at fixed limit 80, skips
     const scope = new FeatureScope();
     const controller = new TitledLinkController({
       settings: {
-        getFeature: () => ({ auto: { enabled: true }, replaceTitle: false, fallbackToHostname: true }),
+        getFeature: () => ({ auto: { enabled: true }, replaceTitle: false, fallbackToHostname: true, maxTitleLength: 80 }),
         getUserAgent: () => "UA",
       },
       logger: { warn() {}, debug() {} },
@@ -710,6 +708,83 @@ test("truncates static file names and hostname fallback at fixed limit 80, skips
 
     assert.equal(await controller.runManual(link, protyle), "updated");
     assert.equal(link.textContent, "Hello World");
+    scope.dispose();
+  }
+
+  // 4. Configurable maxTitleLength (including 1 and 0) applies dynamically across cached auto pastes and manual refreshes
+  {
+    const url = "https://example.com/dynamic-length";
+    const fullTitle = "？这是一个很长的测试网页标题用于验证缓存与动态截断";
+    let maxTitleLength = 1;
+    let fetchCount = 0;
+    const cache = new TitleCache();
+    const protyle = { block: { rootID: "root", box: "notebook" }, notebookId: "notebook", updateTransactionElement() {} };
+    const scope = new FeatureScope();
+    const controller = new TitledLinkController({
+      settings: {
+        getFeature: () => ({ auto: { enabled: true }, replaceTitle: false, fallbackToHostname: true, maxTitleLength }),
+        getUserAgent: () => "UA",
+      },
+      logger: { warn() {}, debug() {} },
+    }, scope, {
+      frontend: () => "desktop",
+      notify: () => {},
+      translate: key => key,
+      cache,
+      fetchImpl: async () => {
+        fetchCount++;
+        return htmlResponse(fullTitle);
+      },
+      kernel: { post: async () => ({ data: {} }) },
+    });
+
+    const link1 = new BatchLink(url, url);
+    new BatchBlock("b4-1", [link1]);
+    await controller.runAutoPaste([link1], protyle);
+    assert.equal(fetchCount, 1);
+    assert.equal(link1.textContent, "？...");
+    assert.equal(cache.get(url), fullTitle);
+
+    // Raising limit to 5 reuses cached un-truncated title without refetching
+    maxTitleLength = 5;
+    const link2 = new BatchLink(url, url);
+    new BatchBlock("b4-2", [link2]);
+    await controller.runAutoPaste([link2], protyle);
+    assert.equal(fetchCount, 1);
+    assert.equal(link2.textContent, "？这是一个...");
+
+    // Setting limit to 0 disables truncation using cached un-truncated title
+    maxTitleLength = 0;
+    const link3 = new BatchLink(url, url);
+    new BatchBlock("b4-3", [link3]);
+    await controller.runAutoPaste([link3], protyle);
+    assert.equal(fetchCount, 1);
+    assert.equal(link3.textContent, fullTitle);
+
+    // Manual fetch at limit 3 refreshes cache with un-truncated title so subsequent auto paste at 0 still gets full title
+    maxTitleLength = 3;
+    const link4 = new BatchLink(url, url);
+    new BatchBlock("b4-4", [link4]);
+    assert.equal(await controller.runManual(link4, protyle), "updated");
+    assert.equal(fetchCount, 2);
+    assert.equal(link4.textContent, "？这是...");
+    assert.equal(cache.get(url), fullTitle);
+
+    maxTitleLength = 0;
+    const link5 = new BatchLink(url, url);
+    new BatchBlock("b4-5", [link5]);
+    await controller.runAutoPaste([link5], protyle);
+    assert.equal(fetchCount, 2);
+    assert.equal(link5.textContent, fullTitle);
+
+    // Static file with maxTitleLength = 0 is not truncated
+    const longFile = `${"b".repeat(100)}.pdf`;
+    const fileUrl = `https://example.com/files/${longFile}`;
+    const fileLink = new BatchLink(fileUrl, fileUrl);
+    new BatchBlock("b4-6", [fileLink]);
+    assert.equal(await controller.runManual(fileLink, protyle), "updated");
+    assert.equal(fileLink.textContent, longFile);
+    assert.equal(fetchCount, 2);
     scope.dispose();
   }
 });

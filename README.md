@@ -102,7 +102,7 @@ Scans internal references across the current document, a specific notebook, or a
 3. Available options:
    - **General**: console debug logging and shared network `User-Agent`;
    - **Image Compressor**: global automatic compression toggle, document allowlist, smart compression toggle (adaptive search based on MS-SSIM and local detail patches; shows a performance notice when enabled on mobile and disables automatically on hosts without WebP encoding support), target similarity, default compression quality (used when smart compression is off), and manual maximum edge limit;
-   - **Titled Link**: fetch link titles on paste, sync hover title attribute (`data-title`), and fallback to hostname on fetch failure (title truncation is fixed at 80 graphemes);
+   - **Titled Link**: fetch link titles on paste, sync hover title attribute (`data-title`), fallback to hostname on fetch failure, and configurable maximum title length (`0`–`500` graphemes, default `80`, `0` for no truncation);
    - **Document Diff**: enable synchronized scrolling by default for new comparison sessions (desktop layouts only);
    - **Child Document Sorter**: placement of unreferenced child documents (bottom or top), same-notebook-only move restriction, automatic switching to custom sort mode (`sortMode = 6`), and management of active auto-sort bindings;
    - **Quick Tools**: individual enable/disable toggles for lightweight utilities (including `Batch Lock/Unlock Document Editing`);

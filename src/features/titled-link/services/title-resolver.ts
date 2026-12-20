@@ -11,7 +11,7 @@ import { fetchTitleResource } from "./dual-track-fetcher.ts";
 import { extractStaticFileName } from "./static-file.ts";
 import { readAndDecodeTitleResource } from "./stream-parser.ts";
 import { TitleCache } from "./title-cache.ts";
-import { finalizeTitle, resolveNormalizedTitle } from "./title-normalizer.ts";
+import { finalizeTitle, resolveNormalizedTitle, truncateGraphemes } from "./title-normalizer.ts";
 
 export type TitleResolveMode = "auto" | "manual" | "batch";
 
@@ -51,9 +51,10 @@ export class TitleResolver {
     config: TitledLinkConfig,
     signal?: AbortSignal,
   ): Promise<TitleFetchResult> {
+    const maxTitleLength = config.maxTitleLength ?? DEFAULT_MAX_TITLE_LENGTH;
     const staticName = extractStaticFileName(url);
     if (staticName) {
-      const title = finalizeTitle(staticName, DEFAULT_MAX_TITLE_LENGTH);
+      const title = finalizeTitle(staticName, maxTitleLength);
       if (!title) return { status: "failure", url, reason: "missing-title" };
       this.logger?.debug?.("命中静态文件链接，跳过网页抓取", { url, title, mode });
       return { status: "success", url, title, source: "static-file", fallback: false };
@@ -63,28 +64,29 @@ export class TitleResolver {
     if (mode === "auto") {
       const cached = this.cache.get(key);
       if (cached) {
-        this.logger?.debug?.("命中链接标题缓存", { url, title: cached, mode });
-        return { status: "success", url, title: cached, source: "title", fallback: false };
+        const title = truncateGraphemes(cached, maxTitleLength);
+        this.logger?.debug?.("命中链接标题缓存", { url, title, mode });
+        return { status: "success", url, title, rawTitle: cached, source: "title", fallback: false };
       }
     }
     if (mode !== "manual") {
       const inFlight = this.pending.get(key);
       if (inFlight) {
         this.logger?.debug?.("复用进行中的同链接抓取请求", { url, mode });
-        return inFlight;
+        return applyMaxTitleLength(await inFlight, maxTitleLength);
       }
     }
 
     const generation = this.cache.captureGeneration(key);
     const request = this.fetchAndNormalize(url, config, signal).then(result => {
       if (mode === "auto" && result.status === "success" && !result.fallback && this.scope.active) {
-        this.cache.set(key, result.title, generation);
+        this.cache.set(key, result.rawTitle ?? result.title, generation);
       }
       return result;
     });
     if (mode !== "manual") this.pending.set(key, request);
     try {
-      return await request;
+      return applyMaxTitleLength(await request, maxTitleLength);
     } finally {
       if (this.pending.get(key) === request) this.pending.delete(key);
     }
@@ -107,7 +109,7 @@ export class TitleResolver {
     const effective = signal ?? this.scope.signal;
     const normalizeOptions = {
       fallbackToHostname: config.fallbackToHostname,
-      maxTitleLength: DEFAULT_MAX_TITLE_LENGTH,
+      maxTitleLength: 0,
     };
     try {
       const resource = await fetchTitleResource({
@@ -129,7 +131,7 @@ export class TitleResolver {
           fallbackUsed: fallback.ok,
         });
         if (fallback.ok) {
-          return { status: "success", url, title: fallback.title, source: fallback.source, fallback: true };
+          return { status: "success", url, title: fallback.title, rawTitle: fallback.title, source: fallback.source, fallback: true };
         }
         return { status: "failure", url, reason: "http", httpStatus: resource.status };
       }
@@ -151,6 +153,7 @@ export class TitleResolver {
           status: "success",
           url,
           title: extracted.title,
+          rawTitle: extracted.title,
           source: extracted.source,
           fallback: extracted.source === "hostname",
         };
@@ -167,11 +170,21 @@ export class TitleResolver {
         error,
       });
       if (fallback.ok) {
-        return { status: "success", url, title: fallback.title, source: fallback.source, fallback: true };
+        return { status: "success", url, title: fallback.title, rawTitle: fallback.title, source: fallback.source, fallback: true };
       }
       return { status: "failure", url, reason, error };
     }
   }
+}
+
+function applyMaxTitleLength(result: TitleFetchResult, maxTitleLength: number): TitleFetchResult {
+  if (result.status !== "success") return result;
+  const rawTitle = result.rawTitle ?? result.title;
+  return {
+    ...result,
+    title: truncateGraphemes(rawTitle, maxTitleLength),
+    rawTitle,
+  };
 }
 
 function cacheKey(href: string): string {

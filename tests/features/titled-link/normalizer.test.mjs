@@ -50,8 +50,10 @@ test("challenge pages reject all metadata and fall back only when configured", (
   assert.deepEqual(resolveNormalizedTitle(html, "https://github.com/path", { ...defaults, fallbackToHostname: false }), { ok: false, reason: "challenge" });
 });
 
-test("truncates by grapheme cluster and reserves three positions for ellipsis", () => {
-  assert.equal(truncateGraphemes("A👨‍👩‍👧‍👦BCDE", 5), "A👨‍👩‍👧‍👦...");
+test("truncates by grapheme cluster, appends ellipsis after N graphemes, and supports 0 as no truncation", () => {
+  assert.equal(truncateGraphemes("A👨‍👩‍👧‍👦BCDE", 5), "A👨‍👩‍👧‍👦BCD...");
+  assert.equal(truncateGraphemes("A👨‍👩‍👧‍👦BCDE", 6), "A👨‍👩‍👧‍👦BCDE");
+  assert.equal(truncateGraphemes("A👨‍👩‍👧‍👦BCDE", 0), "A👨‍👩‍👧‍👦BCDE");
   assert.equal(resolveNormalizedTitle("", "https://b3log.org/a", defaults).title, "b3log.org");
   assert.deepEqual(resolveNormalizedTitle("", "https://b3log.org/a", { ...defaults, fallbackToHostname: false }), { ok: false, reason: "missing-title" });
 });
@@ -73,17 +75,19 @@ test("rejects challenge text that only appears in og:title", () => {
   assert.deepEqual(resolveNormalizedTitle(html, "https://x.com", { ...defaults, fallbackToHostname: false }), { ok: false, reason: "challenge" });
 });
 
-test("hard-truncates instead of returning only dots at tiny limits", () => {
-  assert.equal(truncateGraphemes("ABCDE", 1), "A");
-  assert.equal(truncateGraphemes("ABCDE", 2), "AB");
-  assert.equal(truncateGraphemes("ABCDE", 3), "ABC");
+test("keeps first N graphemes and appends ellipsis even at small positive limits", () => {
+  assert.equal(truncateGraphemes("？后面内容", 1), "？...");
+  assert.equal(truncateGraphemes("ABCDE", 1), "A...");
+  assert.equal(truncateGraphemes("ABCDE", 2), "AB...");
+  assert.equal(truncateGraphemes("ABCDE", 3), "ABC...");
+  assert.equal(truncateGraphemes("A", 1), "A");
 });
 
 test("falls back to code point segmentation without Intl.Segmenter", () => {
   const prev = Intl.Segmenter;
   try {
     Intl.Segmenter = undefined;
-    assert.equal(truncateGraphemes("ABCDEFG", 5), "AB...");
+    assert.equal(truncateGraphemes("ABCDEFG", 5), "ABCDE...");
   } finally {
     Intl.Segmenter = prev;
   }
@@ -119,5 +123,5 @@ test("strips bidi overrides and control characters while preserving ZWNJ, ZWJ, a
   assert.equal(zwnj?.title, "می\u200Cخواهم");
 
   const truncatedHost = resolveNormalizedTitle("", "https://averyverylongdomain.example.com/a", { maxTitleLength: 10, fallbackToHostname: true });
-  assert.deepEqual(truncatedHost, { ok: true, title: "averyve...", source: "hostname" });
+  assert.deepEqual(truncatedHost, { ok: true, title: "averyveryl...", source: "hostname" });
 });

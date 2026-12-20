@@ -6,7 +6,11 @@
   import { SettingsConflictError, isSettingsConflictError } from "../../../core/store/SettingsConflictError.ts";
   import type { RegisterDraftParticipant } from "../../../ui/settings/DraftParticipant.ts";
   import { defaultTitledLinkConfig, parseTitledLinkConfig } from "../policy/settings.ts";
-  import type { TitledLinkConfig } from "../policy/types.ts";
+  import {
+    MAX_MAX_TITLE_LENGTH,
+    MIN_MAX_TITLE_LENGTH,
+    type TitledLinkConfig,
+  } from "../policy/types.ts";
   import { resolveAutoPasteHelp } from "./autoPasteHelp.ts";
 
   interface Props {
@@ -40,8 +44,21 @@
     notice = "";
   }
 
+  function parseDraft(): TitledLinkConfig {
+    const snapshot = $state.snapshot(draft);
+    if (
+      typeof snapshot.maxTitleLength !== "number" ||
+      !Number.isSafeInteger(snapshot.maxTitleLength) ||
+      snapshot.maxTitleLength < MIN_MAX_TITLE_LENGTH ||
+      snapshot.maxTitleLength > MAX_MAX_TITLE_LENGTH
+    ) {
+      throw new Error(t("feature.titledLink.settings.invalidMaxTitleLength"));
+    }
+    return parseTitledLinkConfig(snapshot);
+  }
+
   function validateDraft(): void {
-    parseTitledLinkConfig($state.snapshot(draft));
+    parseDraft();
   }
 
   function resetDraft(): void {
@@ -55,7 +72,7 @@
     error = "";
     notice = "";
     try {
-      const next = parseTitledLinkConfig($state.snapshot(draft));
+      const next = parseDraft();
       const expected = copy($state.snapshot(baseline));
       await store.update(current => {
         if (!same(current, expected)) throw new SettingsConflictError(t("settings.concurrentChange"));
@@ -131,6 +148,19 @@
       <span><strong>{t("feature.titledLink.settings.fallbackToHostname")}</strong><small>{t("feature.titledLink.settings.fallbackToHostnameHelp")}</small></span>
       <input type="checkbox" class="b3-switch" bind:checked={draft.fallbackToHostname} />
     </label>
+    <label class="setting-row">
+      <span><strong>{t("feature.titledLink.settings.maxTitleLength")}</strong><small>{t("feature.titledLink.settings.maxTitleLengthHelp")}</small></span>
+      <span class="number-control">
+        <input
+          type="number"
+          class="b3-text-field"
+          min={MIN_MAX_TITLE_LENGTH}
+          max={MAX_MAX_TITLE_LENGTH}
+          step="1"
+          bind:value={draft.maxTitleLength}
+        />
+      </span>
+    </label>
   </fieldset>
 
   {#if conflict}
@@ -154,6 +184,8 @@
   .setting-row + .setting-row { border-top: 1px solid color-mix(in srgb, var(--b3-border-color) 75%, transparent); }
   .setting-row > span:first-child { display: grid; gap: 0.22rem; min-width: 0; }
   .setting-row strong { font-size: 0.92rem; font-weight: 500; color: var(--b3-theme-on-background); }
+  .number-control { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+  .number-control input { width: 104px; }
   small { font-size: 0.8rem; line-height: 1.45; color: var(--b3-theme-on-surface-light); }
   .notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 8px 12px; border-radius: var(--b3-border-radius, 6px); border: 1px solid var(--b3-border-color); background: color-mix(in srgb, var(--b3-theme-on-surface) 4%, var(--b3-theme-surface)); font-size: 12.5px; color: var(--b3-theme-on-surface-light); margin: 0; }
   .notice .b3-button { min-height: 28px; padding: 3px 12px; font-size: 12px; }

@@ -40,10 +40,10 @@
 |---|---|---|
 | `TitledLinkFeature.ts` | Feature 入口 | 集中注册上下文菜单（`open-menu-link` 过滤 `isHttpUrl`、局部片段编辑器 `protyle.lite` 与只读状态 / `click-blockicon` 过滤 `isProtyleReadOnly` 块级与链接级批量）、`PasteLinkCapture`、`destroy-protyle`（按 `wysiwyg?.element` 清理）并在 `onEnable` 遍历 `getAllEditor()` 补登非 `lite` 已打开编辑器；在目标编辑器上以捕获阶段管理输入法状态（`attachCompositionTracking`）；所有监听句柄由 `FeatureScope` 集中托管与注销 |
 | `services/PasteLinkCapture.ts` & `policy/paste-range.ts` | 粘贴链接范围捕获 | 挂载原生捕获阶段 `paste` 监听（`{ capture: true }`），入口拦截只读编辑器/块（`isProtyleReadOnly`）；非空选区且 `text/plain` 为单个裸 URL 时跳过且不创建捕获资源；通过 `alignCollapsedPasteBoundary` 在克隆 `Range` 上镜像对齐思源 `beforePaste` 对行内 `SPAN` 首尾边界的外移行为后创建 `trackRange` 首尾句柄，并对原始选区所属 `[data-node-id]` 块记录既有链接 `WeakSet<HTMLElement>`；`isAutomaticLinkCandidate` 兼容 Lute 对含百分号编码 URL 的可见文本解码（`decodeURI` / `decodeURIComponent`）；仅检出候选时调用一次 Core `flushProtyleTransactions` 确认落盘后复检交付，收敛至幂等 `finishCapture(reason)` |
-| `TitledLinkController.ts`、`services/title-resolver.ts`、`policy/types.ts` & `policy/batchSummary.ts` | 业务控制器、标题解析器与批量守恒统计 | `title-resolver.ts` 集中封装静态文件短路（经 `finalizeTitle` 净化与 80 字素截断）、`TitleCache` 读写、`pending` 同 URL 并发请求合并与双轨抓取解析；`batchSummary.ts` 按 7 桶守恒统计 `updated`、`unchanged`、`conflict`、`failed`、`imeTimeout`、`unknown` 与 `skipped = superseded + aborted`（相加等于 `total`）；同块任务去重、最大并发 3 请求、按块合并提交 |
+| `TitledLinkController.ts`、`services/title-resolver.ts`、`policy/types.ts` & `policy/batchSummary.ts` | 业务控制器、标题解析器与批量守恒统计 | `title-resolver.ts` 集中封装静态文件短路（经 `finalizeTitle` 净化并按 `config.maxTitleLength` 截断）、`TitleCache` 读写（缓存净化后未截断的标题并在读取/返回时按当前 `config.maxTitleLength` 截断）、`pending` 同 URL 并发请求合并与双轨抓取解析；`batchSummary.ts` 按 7 桶守恒统计 `updated`、`unchanged`、`conflict`、`failed`、`imeTimeout`、`unknown` 与 `skipped = superseded + aborted`（相加等于 `total`）；同块任务去重、最大并发 3 请求、按块合并提交 |
 | `services/static-file.ts` | 非网页文件识别 | 提取 URL `pathname` 末段并先尝试 `decodeURIComponent`（失败时回退原始字符串），匹配归档、文档、媒体与图片扩展名，命中后直接返回文件名且不发起网页请求 |
 | `services/dual-track-fetcher.ts` | 双轨网络驱动 | 桌面客户端原生 `fetch` 直连分块读取；浏览器与移动端通过 `/api/network/forwardProxy` 代理转发，并在 `decodeBase64` 中绑定 `maxBytes` 上限执行单遍 $O(\text{maxChars})$ 扫描与校验；复用 Core `general.userAgent`；输出 `http` / `timeout` / `network` / `aborted` 失败分类 |
-| `services/stream-parser.ts` & `services/title-normalizer.ts` | 流式解析与标题净化 | 单实例 `LATIN1_DECODER` 增量分块解码、尾部 64 字符重叠窗口检测 `</head\s*>` 闭合标签与 64KB 上限截断（不提前在 `</title>` 截断）；GBK/Big5/Shift-JIS/UTF-8 字符集识别与解码；引号感知 `<meta>` 正则提取；`window.Lute.UnEscapeHTMLStr` 实体还原；空白与控制字符净化并按固定常量 `80` 字素截断 |
+| `services/stream-parser.ts` & `services/title-normalizer.ts` | 流式解析与标题净化 | 单实例 `LATIN1_DECODER` 增量分块解码、尾部 64 字符重叠窗口检测 `</head\s*>` 闭合标签与 64KB 上限截断（不提前在 `</title>` 截断）；GBK/Big5/Shift-JIS/UTF-8 字符集识别与解码；引号感知 `<meta>` 正则提取；`window.Lute.UnEscapeHTMLStr` 实体还原；空白与控制字符净化并按 `maxTitleLength` 字素上限截断 |
 | `services/safe-writer.ts`、`block-dom-snapshot.ts`、`active-editor-writer.ts` & `inactive-block-writer.ts` | 原生受控事务与后台安全写回 | `block-dom-snapshot.ts` 负责目标链接捕获、块 DOM 解析与等价性比对克隆归一化（`normalizeBlockForComparison`）；`active-editor-writer.ts` 负责活跃编辑器只读拦截（只读时直接返回 `"failed"` 不落入后台路径）、`isLiveOccurrenceValid` 核验、折叠光标恢复与 `updateTransactionElement` 提交；`inactive-block-writer.ts` 在原编辑器不可用时校验块归属、块/链接只读状态（只读时返回 `"failed"`）、归一化整块基线与 `ordinal` 后调用 `updateBlock`，仅在传输结果 `"unknown"` 时重读核实；`safe-writer.ts` 负责 `withBlockWriteLease` 串行写锁、IME 轮询门禁与路径分发 |
 | `services/title-cache.ts` | 短期内存缓存 | 100 条 / 5 分钟 TTL 内存 LRU 结构；`epoch * EPOCH_SHIFT + urlGeneration` 代际保护；不缓存静态文件与 `fallback: true` 降级域名；不写入磁盘 |
 | `ui/TitledLinkSettingsPanel.svelte` & `ui/autoPasteHelp.ts` | 设置界面与运行期词典适配 | 接入平台 `DraftParticipant` 全局保存栏；通过纯函数 `resolveAutoPasteHelp(t, languages?)` 动态读取思源运行期语言词典（`configGroupBehavior` 与 `pasteURLAutoConvert`），缺失时回退 `feature.titledLink.settings.autoHelp` |
@@ -144,7 +144,7 @@ sequenceDiagram
 1. 先读取 HTTP 响应头中的 `Content-Type: charset=...`；如果没有声明，则在前 8KB 内容中查找 `<meta charset="...">` 或 `<meta http-equiv="Content-Type" content="...; charset=...">`；
 2. 获取编码标识（GBK、GB2312、Big5、Shift-JIS、EUC-JP、UTF-8 等，其中 `gb2312` 归一化为 `gbk`）后，调用浏览器原生 `TextDecoder(encoding)` 规范化转码；
 3. `extractMetaContent` 使用引号感知正则 `/<meta\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi` 扫描 `<meta>` 标签，避免单引号或双引号属性值中的 `>` 字符提前截断标签匹配；
-4. 统一调用思源官方内置 `window.Lute.UnEscapeHTMLStr`（缺省时回退基础 HTML 实体表）还原标准实体与 Unicode 实体；`sanitizeWhitespaceAndControls` 先将所有连续 Unicode 空白字符（`\s+/gu`，含换行、制表符、全角空格、不间断空格等）压缩为单个半角空格并 `trim()`，再移除 C0/C1 控制字符、双向控制字符及零宽空格 `\u200B`（保留 `\u200C`、`\u200D`）并再次压缩空白，最后按字素数截断至代码中固定的默认常量 `80`（仅通过修改代码调整，不提供 `maxTitleLength` 用户设置项或配置字段）；文本长度不超过上限时不截断，超过上限时截断（上限不超过 3 时直接截取对应长度且不追加 `...`，上限超过 3 时保留 `上限 - 3` 个字素并追加 `...`）。
+4. 统一调用思源官方内置 `window.Lute.UnEscapeHTMLStr`（缺省时回退基础 HTML 实体表）还原标准实体与 Unicode 实体；`sanitizeWhitespaceAndControls` 先将所有连续 Unicode 空白字符（`\s+/gu`，含换行、制表符、全角空格、不间断空格等）压缩为单个半角空格并 `trim()`，再移除 C0/C1 控制字符、双向控制字符及零宽空格 `\u200B`（保留 `\u200C`、`\u200D`）并再次压缩空白，最后按 `config.maxTitleLength`（整数 `0` ~ `500`，默认 `80`）进行字素截断：`0` 表示不截断；正整数且字素数不超过上限时不截断，超过上限时直接保留前 `maxTitleLength` 个字素并追加 `...`。
 
 ---
 
@@ -210,7 +210,7 @@ sequenceDiagram
 1. **短期内存 LRU 结构**：
    - 内存驻留，最大容量 100 条，TTL 有效期 5 分钟；
    - 自动模式优先查询内存缓存，命中时直接复用；手动模式强制绕过缓存读取，发起真实联网更新；批量模式不读取也不写入 `TitleCache`（仅通过 `pending` Map 共享进行中的并发请求去重）；
-   - 仅网页抓取结果写入 `TitleCache`；静态文件本地解析（含手动提取静态文件链接）不写入也不刷新 `TitleCache`；
+   - 仅网页抓取结果写入 `TitleCache`，缓存内容为净化后未截断的标题，读取命中及返回给调用方时按当前 `config.maxTitleLength` 执行字素截断；静态文件本地解析（含手动提取静态文件链接）不写入也不刷新 `TitleCache`；
    - 请求失败并改用网站域名作为标题时（`fallback: true`），自动和手动模式都不写入 `TitleCache`，确保之后仍会重新读取网页；
 2. **防止旧请求覆盖新结果**：
    - 使用全局清除版本 `epoch` 和每个 URL 独立的刷新计数（编码为 `epoch * EPOCH_SHIFT + urlGeneration`）。手动刷新某 URL 时只增加该 URL 的计数；`clear()` 增加 `epoch`，使此前开始的请求失效；
@@ -222,7 +222,7 @@ sequenceDiagram
 ## 5. 设置界面与运行期语言词典适配 (`ui/TitledLinkSettingsPanel.svelte` & `ui/autoPasteHelp.ts`)
 
 1. **设置项与草稿协议**：
-   - `TitledLinkSettingsPanel.svelte` 通过平台统一草稿协议接入 `SettingsRoot` 全局保存栏，编辑 `auto.enabled`（粘贴时自动提取链接标题）、`replaceTitle`（同时替换悬浮标题属性）与 `fallbackToHostname`（拉取失败时降级为网站域名）；
+   - `TitledLinkSettingsPanel.svelte` 通过平台统一草稿协议接入 `SettingsRoot` 全局保存栏，编辑 `auto.enabled`（粘贴时自动提取链接标题）、`replaceTitle`（同时替换悬浮标题属性）、`fallbackToHostname`（拉取失败时降级为网站域名）与 `maxTitleLength`（标题最大长度，整数范围 `0` ~ `500`，默认 `80`，`0` 表示不截断）；配置读取时若缺失 `maxTitleLength` 字段则自动补全默认值 `80`；
 2. **动态副标题解析 (`ui/autoPasteHelp.ts`)**：
    - 纯函数 `resolveAutoPasteHelp(t, languages?)` 优先读取运行期 `window.siyuan.languages.configGroupBehavior` 与 `window.siyuan.languages.pasteURLAutoConvert` 拼接思源内置设置引导说明；
    - 当上述词典字段缺失、为空白或运行在非宿主环境中时，回退使用 `t("feature.titledLink.settings.autoHelp")`。

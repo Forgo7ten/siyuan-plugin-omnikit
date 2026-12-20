@@ -392,7 +392,7 @@ export class TitledLinkController {
         !fetched.fallback &&
         (result === "updated" || result === "unchanged")
       ) {
-        this.resolver.refreshCache(target.originalHref, fetched.title);
+        this.resolver.refreshCache(target.originalHref, fetched.rawTitle ?? fetched.title);
       }
       this.notify(this.t(singleResultNoticeKey(result, fetched.fallback)));
       return result;
