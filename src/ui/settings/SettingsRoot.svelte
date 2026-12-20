@@ -39,6 +39,7 @@
   let activeId = $state("general");
   let globalSaving = $state(false);
   let error = $state("");
+  let errorFromSave = $state(false);
   let notice = $state("");
   let runtimeStatuses = $state<FeatureStatus[]>(untrack(() => manager?.statuses() ?? []));
 
@@ -60,6 +61,13 @@
         ? t("settings.unsaved")
         : (notice || t("settings.saved")),
   );
+
+  $effect(() => {
+    if (errorFromSave && !anyDirty) {
+      error = "";
+      errorFromSave = false;
+    }
+  });
 
   let scrollerEl: HTMLElement | undefined;
   const sectionMap: Record<string, HTMLElement> = {};
@@ -248,6 +256,7 @@
 
     globalSaving = true;
     error = "";
+    errorFromSave = false;
     notice = "";
 
     const savedFeatureIds: string[] = [];
@@ -310,6 +319,7 @@
         }
       }
       error = describeError(cause);
+      errorFromSave = true;
     } finally {
       globalSaving = false;
     }
@@ -319,6 +329,7 @@
     if (globalSaving) return;
     globalSaving = true;
     error = "";
+    errorFromSave = false;
     notice = "";
     try {
       try { await settings.core.reload(); } catch { /* still read-only; fall through */ }
@@ -336,6 +347,7 @@
     if (globalSaving || !manager) return;
     globalSaving = true;
     error = "";
+    errorFromSave = false;
     try {
       const ok = await manager.setEnabled(id, true, false);
       if (!ok) {
@@ -347,6 +359,15 @@
 </script>
 
 <div class="omnikit-settings-root">
+  {#if error}
+    <div class="global-error-floating">
+      <div class="global-error-banner" role="alert">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/></svg>
+        <span>{error}</span>
+      </div>
+    </div>
+  {/if}
+
   <SettingsSidebar
     {registrations}
     {activeId}
@@ -358,12 +379,6 @@
 
   <main class="omnikit-settings-scroller" bind:this={scrollerEl} onscroll={onPanelScroll}>
     <div class="scroller-inner">
-      {#if error}
-        <div class="global-error-banner" role="alert">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/></svg>
-          <span>{error}</span>
-        </div>
-      {/if}
 
       <GeneralSettingsCard
         sectionRef={el => setSectionRef("general", el)}
@@ -414,6 +429,7 @@
 
 <style lang="scss">
   .omnikit-settings-root {
+    position: relative;
     display: flex;
     width: 100%;
     height: 100%;
@@ -450,15 +466,37 @@
     gap: 1.5rem;
   }
 
-  .global-error-banner {
+  .global-error-floating {
+    position: absolute;
+    top: 0.75rem;
+    left: 1rem;
+    right: 1rem;
+    z-index: 60;
     display: flex;
+    justify-content: center;
+    pointer-events: none;
+  }
+
+  .global-error-banner {
+    pointer-events: auto;
+    display: inline-flex;
     align-items: center;
     gap: 0.5rem;
-    background: color-mix(in srgb, var(--b3-theme-error) 12%, transparent);
+    max-width: min(44rem, 100%);
+    background: color-mix(in srgb, var(--b3-theme-error) 14%, var(--b3-theme-surface));
     color: var(--b3-theme-error);
-    padding: 0.75rem 1rem;
-    border-radius: 8px;
+    border: 1px solid color-mix(in srgb, var(--b3-theme-error) 36%, var(--b3-border-color));
+    padding: 0.65rem 1rem;
+    border-radius: 10px;
+    box-shadow: var(--b3-dialog-shadow, 0 8px 24px -4px color-mix(in srgb, var(--b3-theme-on-background) 18%, transparent));
     font-size: 0.85rem;
+    font-weight: 500;
+    line-height: 1.45;
+    user-select: text;
+
+    svg {
+      flex-shrink: 0;
+    }
   }
 
   .scroll-bottom-spacer {

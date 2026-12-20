@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { onMount } from "svelte";
   import type { FeaturePhase } from "../../../core/framework/BaseFeature.ts";
   import type { JsonStore } from "../../../core/store/JsonStore.ts";
   import { KernelClient } from "../../../core/host/KernelClient.ts";
@@ -16,18 +15,7 @@
     globalSaving?: boolean;
   }
   let { store, runtimePhase, t, registerDraft, globalSaving = false }: Props = $props();
-  let hostVersion = $state("unknown");
   const kernel = new KernelClient();
-
-  onMount(() => {
-    const controller = new AbortController();
-    void kernel.post<unknown>("/api/system/version", {}, { signal: controller.signal })
-      .then(response => {
-        if (typeof response.data === "string") hostVersion = response.data;
-      })
-      .catch(() => undefined);
-    return () => controller.abort();
-  });
 
   async function validateDocument(rootID: string): Promise<{ id: string }> {
     if (!NODE_ID.test(rootID)) throw new Error(t("settings.invalidDocument"));
@@ -46,4 +34,4 @@
 </script>
 
 <!-- Feature-owned entry point keeps settings available independently of runtime activation. -->
-<ImageSettingsPanel {store} {runtimePhase} {hostVersion} {validateDocument} {t} {registerDraft} {globalSaving} />
+<ImageSettingsPanel {store} {runtimePhase} {validateDocument} {t} {registerDraft} {globalSaving} />

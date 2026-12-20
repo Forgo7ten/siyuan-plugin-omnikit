@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { onMount } from "svelte";
+  import { KernelClient } from "../../core/host/KernelClient.ts";
   import type { GeneralSettings } from "../../core/store/SettingsManager.ts";
 
   interface Props {
@@ -28,6 +30,21 @@
     onRecover,
     onDiscardReload,
   }: Props = $props();
+
+  let hostVersion = $state("unknown");
+  const kernel = new KernelClient();
+
+  onMount(() => {
+    const controller = new AbortController();
+    void kernel.post<unknown>("/api/system/version", {}, { signal: controller.signal })
+      .then(response => {
+        if (typeof response.data === "string" && response.data.trim()) {
+          hostVersion = response.data.trim();
+        }
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  });
 
   function bindSection(node: HTMLElement) {
     sectionRef(node);
@@ -73,7 +90,7 @@
         disabled={globalSaving || coreRecovery}
         onchange={e => onUpdateDebugLog(e.currentTarget.checked)} />
     </div>
-    <div class="setting-row">
+    <div class="setting-row setting-row--user-agent">
       <div class="setting-info">
         <span class="setting-title">{t("general.userAgent")}</span>
       </div>
@@ -98,6 +115,10 @@
         </button>
       </div>
     {/if}
+
+    <div class="host-meta">
+      <span>{t("settings.host")}: {hostVersion}</span>
+    </div>
   </div>
 </section>
 
@@ -165,11 +186,27 @@
     border-top: 1px solid color-mix(in srgb, var(--b3-border-color) 75%, transparent);
   }
 
+  .setting-row--user-agent .setting-info {
+    flex-shrink: 0;
+  }
+
+  .setting-row--user-agent .setting-title {
+    white-space: nowrap;
+  }
+
   .setting-row [data-omnikit-field="user-agent"] {
-    flex: 0 1 24rem;
-    min-width: 12rem;
-    max-width: 100%;
-    font-size: 0.84rem;
+    flex: 1 1 14rem;
+    min-width: 0;
+    max-width: 28rem;
+    font-size: 0.76rem;
+  }
+
+  .host-meta {
+    margin-top: 0.65rem;
+    padding-top: 0.65rem;
+    border-top: 1px solid color-mix(in srgb, var(--b3-border-color) 75%, transparent);
+    font-size: 0.78rem;
+    color: var(--b3-theme-on-surface-light);
   }
 
   .setting-info {

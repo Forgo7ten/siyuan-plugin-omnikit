@@ -21,7 +21,6 @@
   interface Props {
     store: JsonStore<ImageFeatureConfig>;
     runtimePhase: FeaturePhase | "configured";
-    hostVersion: string;
     t: (key: string, values?: Record<string, string | number>) => string;
     validateDocument: (rootID: string) => Promise<{ id: string }>;
     registerDraft?: RegisterDraftParticipant;
@@ -30,7 +29,6 @@
   let {
     store,
     runtimePhase,
-    hostVersion,
     t,
     validateDocument,
     registerDraft,
@@ -264,8 +262,6 @@
   {/if}
   {#if runtimePhase !== "enabled" && runtimePhase !== "configured"}<div class="notice">{t("settings.disabledButEditable")}</div>{/if}
 
-  <div class="capabilities"><span>{t("settings.host")}: {hostVersion}</span></div>
-
   <fieldset disabled={busy || globalSaving || readOnly}>
     <section class="setting-card">
       <header><h3>{t("settings.authorization")}</h3><p>{t("settings.authorizationHelp")}</p></header>
@@ -386,7 +382,6 @@
   .smart-hint--unsupported { color: var(--b3-theme-error); border-inline-start: 3px solid var(--b3-theme-error); }
   .smart-hint--mobile { color: var(--b3-theme-on-surface); border-inline-start: 3px solid var(--b3-theme-primary); }
   .warning { color: var(--b3-theme-error); }
-  .capabilities { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-bottom: 16px; color: var(--b3-theme-on-surface); font-size: 12px; }
   .document-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .document-controls input { flex: 1 1 180px; min-width: 0; }
   .document-add-btn { min-height: 30px; padding: 4px 14px; font-size: 12.5px; flex-shrink: 0; }

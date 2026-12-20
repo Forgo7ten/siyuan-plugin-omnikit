@@ -194,4 +194,12 @@ test("SettingsRoot preserves recovery guards, UA dirty protection, and describeE
   assert.match(combined, /wasRecovering && !nowRecovering && !settings\.core\.needsRecovery && manager/);
   assert.match(combined, /manager\.getStartupError\(id\)/);
   assert.match(combined, /scrollerEl\.scrollTop \+ scrollerEl\.clientHeight >= scrollerEl\.scrollHeight - 4/);
+  assert.match(combined, /global-error-floating/);
+  assert.match(combined, /t\("settings\.host"\)/);
+
+  const imagePanel = await readFile(
+    new URL("../../src/features/image-compressor/ui/ImageSettingsPanel.svelte", import.meta.url),
+    "utf8",
+  );
+  assert.doesNotMatch(imagePanel, /settings\.host/);
 });
